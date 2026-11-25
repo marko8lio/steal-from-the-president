@@ -22,12 +22,23 @@ export interface Player {
   world2Unlocked: boolean;
   hasSilasSkin: boolean;
   hasMarkusSkin: boolean;
+  world3Unlocked: boolean;
+  hasFlamethrower: boolean;
+  hasEnergy: boolean;
+  hasVivaanSkin: boolean;
+  /** The angry Snute in the blue house can only be beaten once. */
+  snuteBeaten: boolean;
+  isAdmin: boolean;
   bestEasy: number;
   bestHard: number;
   bestW2: number;
+  bestW3: number;
 }
 
-export type BoardKind = 'money' | 'best_easy' | 'best_hard' | 'best_w2';
+export type BoardKind = 'money' | 'best_easy' | 'best_hard' | 'best_w2' | 'best_w3';
+
+/** What the admin panel can hand out. */
+export type AdminGrant = 'money' | 'unlock_all' | 'reset_snute';
 export interface BoardRow {
   nickname: string;
   value: number;
@@ -52,11 +63,14 @@ export interface Backend {
   finishRun(runId: string, escaped: boolean, items: ItemCounts): Promise<Player>;
   buy(item: Purchase): Promise<Player>;
   leaderboard(kind: BoardKind): Promise<BoardRow[]>;
+  /** The password is checked on the server; it is never in the client code. */
+  adminLogin(password: string): Promise<Player>;
+  adminGrant(kind: AdminGrant, amount?: number): Promise<Player>;
 }
 
 export class BackendError extends Error {
   constructor(
-    public code: 'nickname_taken' | 'nickname_invalid' | 'not_enough_money' | 'locked' | 'other',
+    public code: 'nickname_taken' | 'nickname_invalid' | 'not_enough_money' | 'locked' | 'wrong_password' | 'too_many' | 'offline' | 'other',
     message?: string,
   ) {
     super(message ?? code);
@@ -78,7 +92,21 @@ export const owns = (p: Player, item: Purchase): boolean =>
     world2: p.world2Unlocked,
     silas_skin: p.hasSilasSkin,
     markus_skin: p.hasMarkusSkin,
+    world3: p.world3Unlocked,
+    flamethrower: p.hasFlamethrower,
+    energy: p.hasEnergy,
+    vivaan_skin: p.hasVivaanSkin,
   })[item];
+
+/** Which world's unlock a shop item needs, if any. */
+export const shopWorld = (item: Purchase): 'w2' | 'w3' | null =>
+  ['gun', 'double', 'silas_skin', 'markus_skin'].includes(item)
+    ? 'w2'
+    : ['flamethrower', 'energy', 'vivaan_skin'].includes(item)
+      ? 'w3'
+      : null;
+
+const unlocked = (p: Player, w: 'w2' | 'w3' | null) => (w === 'w2' ? p.world2Unlocked : w === 'w3' ? p.world3Unlocked : true);
 
 // ---------------------------------------------------------------- Supabase
 
@@ -93,9 +121,16 @@ interface PlayerRow {
   world2_unlocked?: boolean;
   has_silas_skin?: boolean;
   has_markus_skin?: boolean;
+  world3_unlocked?: boolean;
+  has_flamethrower?: boolean;
+  has_energy?: boolean;
+  has_vivaan_skin?: boolean;
+  snute_beaten?: boolean;
+  is_admin?: boolean;
   best_easy: number;
   best_hard: number;
   best_w2?: number;
+  best_w3?: number;
 }
 
 const fromRow = (r: PlayerRow): Player => ({
@@ -108,14 +143,21 @@ const fromRow = (r: PlayerRow): Player => ({
   world2Unlocked: !!r.world2_unlocked,
   hasSilasSkin: !!r.has_silas_skin,
   hasMarkusSkin: !!r.has_markus_skin,
+  world3Unlocked: !!r.world3_unlocked,
+  hasFlamethrower: !!r.has_flamethrower,
+  hasEnergy: !!r.has_energy,
+  hasVivaanSkin: !!r.has_vivaan_skin,
+  snuteBeaten: !!r.snute_beaten,
+  isAdmin: !!r.is_admin,
   bestEasy: Number(r.best_easy),
   bestHard: Number(r.best_hard),
   bestW2: Number(r.best_w2 ?? 0),
+  bestW3: Number(r.best_w3 ?? 0),
 });
 
 function toError(err: { message?: string } | null): BackendError {
   const msg = err?.message ?? '';
-  for (const code of ['nickname_taken', 'nickname_invalid', 'not_enough_money', 'locked'] as const)
+  for (const code of ['nickname_taken', 'nickname_invalid', 'not_enough_money', 'locked', 'wrong_password', 'too_many'] as const)
     if (msg.includes(code)) return new BackendError(code);
   return new BackendError('other', msg);
 }
@@ -170,6 +212,7 @@ class SupabaseBackend implements Backend {
       .from('players')
       .select(`id, nickname, ${kind}`)
       .gt(kind, 0)
+      .eq('is_admin', false)
       .order(kind, { ascending: false })
       .limit(50);
     if (error) throw toError(error);
@@ -178,6 +221,16 @@ class SupabaseBackend implements Backend {
       value: Number(r[kind]),
       me: r.id === this.uid,
     }));
+  }
+
+  async adminLogin(password: string) {
+    const res = await this.rpc<{ ok: boolean; player?: PlayerRow }>('admin_login', { p_password: password });
+    if (!res.ok || !res.player) throw new BackendError('wrong_password');
+    return fromRow(res.player);
+  }
+
+  async adminGrant(kind: AdminGrant, amount = 0) {
+    return fromRow(await this.rpc<PlayerRow>('admin_grant', { p_kind: kind, p_amount: amount }));
   }
 }
 
@@ -194,9 +247,16 @@ const NEW_PLAYER: Omit<Player, 'nickname'> = {
   world2Unlocked: false,
   hasSilasSkin: false,
   hasMarkusSkin: false,
+  world3Unlocked: false,
+  hasFlamethrower: false,
+  hasEnergy: false,
+  hasVivaanSkin: false,
+  snuteBeaten: false,
+  isAdmin: false,
   bestEasy: 0,
   bestHard: 0,
   bestW2: 0,
+  bestW3: 0,
 };
 
 const PURCHASE_FIELD: Record<Purchase, keyof Player> = {
@@ -207,6 +267,10 @@ const PURCHASE_FIELD: Record<Purchase, keyof Player> = {
   world2: 'world2Unlocked',
   silas_skin: 'hasSilasSkin',
   markus_skin: 'hasMarkusSkin',
+  world3: 'world3Unlocked',
+  flamethrower: 'hasFlamethrower',
+  energy: 'hasEnergy',
+  vivaan_skin: 'hasVivaanSkin',
 };
 
 class LocalBackend implements Backend {
@@ -242,12 +306,12 @@ class LocalBackend implements Backend {
 
   async startRun(level: Level) {
     const p = this.player!;
-    if (level === 'w2' && !p.world2Unlocked) throw new BackendError('locked');
+    if ((level === 'w2' && !p.world2Unlocked) || (level === 'w3' && !p.world3Unlocked)) throw new BackendError('locked');
     if (p.money < ENTRY_FEE[level]) throw new BackendError('not_enough_money');
     p.money -= ENTRY_FEE[level];
     this.save();
     this.run = { id: String(Date.now()), level };
-    return { runId: this.run.id, player: { ...p }, snute: level === 'w2' && Math.random() < SNUTE_CHANCE };
+    return { runId: this.run.id, player: { ...p }, snute: (level === 'w2' || level === 'w3') && Math.random() < SNUTE_CHANCE };
   }
 
   async finishRun(runId: string, escaped: boolean, items: ItemCounts) {
@@ -257,7 +321,9 @@ class LocalBackend implements Backend {
       p.money += loot;
       if (this.run.level === 'easy') p.bestEasy = Math.max(p.bestEasy, loot);
       else if (this.run.level === 'hard') p.bestHard = Math.max(p.bestHard, loot);
-      else p.bestW2 = Math.max(p.bestW2, loot);
+      else if (this.run.level === 'w2') p.bestW2 = Math.max(p.bestW2, loot);
+      else p.bestW3 = Math.max(p.bestW3, loot);
+      if (items.trophy) p.snuteBeaten = true;
     }
     this.run = null;
     this.save();
@@ -267,7 +333,7 @@ class LocalBackend implements Backend {
   async buy(item: Purchase) {
     const p = this.player!;
     if (owns(p, item)) return { ...p };
-    if (item !== 'world2' && item !== 'invisibility' && item !== 'shapeshift' && !p.world2Unlocked) throw new BackendError('locked');
+    if (!unlocked(p, shopWorld(item))) throw new BackendError('locked');
     if (p.money < SHOP_PRICES[item]) throw new BackendError('not_enough_money');
     p.money -= SHOP_PRICES[item];
     (p[PURCHASE_FIELD[item]] as boolean) = true;
@@ -278,8 +344,17 @@ class LocalBackend implements Backend {
   async leaderboard(kind: BoardKind) {
     const p = this.player;
     if (!p) return [];
-    const value = { money: p.money, best_easy: p.bestEasy, best_hard: p.bestHard, best_w2: p.bestW2 }[kind];
+    const value = { money: p.money, best_easy: p.bestEasy, best_hard: p.bestHard, best_w2: p.bestW2, best_w3: p.bestW3 }[kind];
     return value > 0 ? [{ nickname: p.nickname, value, me: true }] : [];
+  }
+
+  // The admin password lives only on the server, so there is no admin panel offline.
+  async adminLogin(): Promise<Player> {
+    throw new BackendError('offline');
+  }
+
+  async adminGrant(): Promise<Player> {
+    throw new BackendError('offline');
   }
 }
 

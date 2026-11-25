@@ -360,6 +360,51 @@ const MARKUS_HEAD = [
   '...kkssssskk....',
 ];
 
+/** Vivaan: black hair, dark eyes, dark skin, dark blue sweater, green trousers. */
+const VIVAAN = [
+  '................',
+  '.....kkkkkk.....',
+  '....khhHhhhk....',
+  '...khhhhhhhhk...',
+  '...khsssssshk...',
+  '...ksessssesk...',
+  '...kssssssssk...',
+  '....kssmmssk....',
+  '...kbbbBBbbbk...',
+  '..kbbbbBBbbbbk..',
+  '..ksbbbbbbbbsk..',
+  '...kbbbbbbbbk...',
+  '...kggGkkGggk...',
+  '...kggk..kggk...',
+  '...kffk..kffk...',
+  '...kkkk..kkkk...',
+];
+const VIVAAN_PAL = {
+  k: OUTLINE,
+  h: '#141216',
+  H: '#2e2a36',
+  s: '#7a4e34',
+  e: '#120c0c',
+  m: '#4a2a20',
+  b: '#1e2a5a',
+  B: '#2c3c7a',
+  g: '#2e6a34',
+  G: '#3e8444',
+  f: '#2a2a2a',
+};
+
+const VIVAAN_HEAD = [
+  '................',
+  '.....kkkkkk.....',
+  '....khhHhhhk....',
+  '...khhhhhhhhk...',
+  '...khsssssshk...',
+  '...kszsssszsk...',
+  '...kssssssssk...',
+  '....kssmmssk....',
+  '.....kkkkkk.....',
+];
+
 const PRO = [
   '......rr........',
   '.....krrk.......',
@@ -570,6 +615,112 @@ const ITEM_DRAW: Record<ItemType, (p: Pen) => void> = {
     p.rect(5, 7, 2, 1, '#f0f0f0');
     p.rect(4, 11, 8, 3, '#e8e0c8');
     p.rect(5, 12, 6, 1, '#a08020');
+  },
+  backpack: (p) => {
+    p.rect(3, 2, 10, 13, OUTLINE);
+    p.rect(4, 3, 8, 11, '#d0602a');
+    p.rect(4, 3, 8, 3, '#a84820');
+    p.rect(5, 8, 6, 5, '#e88a40');
+    p.rect(5, 8, 6, 1, '#a84820');
+    p.rect(6, 1, 4, 2, OUTLINE);
+    p.pix(7, 10, '#f0d040');
+  },
+  ipad: (p) => {
+    p.rect(2, 1, 12, 14, OUTLINE);
+    p.rect(3, 2, 10, 12, '#c8ccd0');
+    p.rect(4, 3, 8, 10, '#3a5ad0');
+    p.rect(4, 3, 8, 3, '#6a8af0');
+    p.rect(5, 7, 2, 2, '#f0d040');
+    p.rect(8, 7, 2, 2, '#40d080');
+    p.rect(5, 10, 2, 2, '#ff6080');
+  },
+  phone: (p) => {
+    p.rect(4, 0, 8, 16, OUTLINE);
+    p.rect(5, 1, 6, 14, '#2a2a30');
+    p.rect(5, 2, 6, 11, '#40c0f0');
+    p.rect(5, 2, 6, 4, '#a060f0');
+    p.rect(7, 14, 2, 1, '#8a8a92');
+    p.pix(6, 3, '#ffffff');
+  },
+  sushi: (p) => {
+    p.rect(0, 9, 16, 5, OUTLINE);
+    p.rect(1, 10, 14, 3, '#2a2a2a');
+    for (const x of [2, 9]) {
+      p.rect(x, 4, 6, 6, OUTLINE);
+      p.rect(x + 1, 6, 4, 3, '#f8f8f0');
+      p.rect(x + 1, 5, 4, 2, '#ff7a4a');
+      p.rect(x + 1, 5, 4, 1, '#ffa070');
+      p.rect(x + 2, 7, 2, 1, '#1a3a1a');
+    }
+  },
+  gomu: (p) => {
+    // A purple fruit covered in swirls.
+    p.oval(8, 9, 6.5, 6, OUTLINE);
+    p.oval(8, 9, 5.5, 5, '#7a3ab8');
+    for (const [x, y] of [[6, 7], [10, 8], [7, 11], [10, 12]]) {
+      p.pix(x, y, '#c08af0');
+      p.pix(x + 1, y, '#c08af0');
+      p.pix(x + 1, y + 1, '#c08af0');
+    }
+    p.rect(7, 1, 2, 3, OUTLINE);
+    p.rect(8, 2, 1, 2, '#3a7a2a');
+    p.rect(9, 2, 3, 1, '#3a7a2a');
+  },
+  strawhat: (p) => {
+    p.oval(8, 10, 7.5, 3.5, OUTLINE);
+    p.oval(8, 10, 6.5, 2.5, '#f0d070');
+    p.oval(8, 7, 4.5, 3.5, OUTLINE);
+    p.oval(8, 7, 3.5, 2.5, '#f8e08a');
+    p.rect(4, 8, 8, 2, '#d02020');
+    p.pix(6, 6, '#ffffff');
+  },
+  vivaanchest: (p) => {
+    p.rect(1, 4, 14, 11, OUTLINE);
+    p.rect(2, 5, 12, 9, '#e0b830');
+    p.rect(2, 5, 12, 3, '#f8e070');
+    p.rect(2, 8, 12, 1, '#a07a10');
+    p.rect(7, 7, 2, 4, OUTLINE);
+    p.pix(7, 8, '#ff4060');
+    for (const [x, y] of [[3, 3], [11, 2], [7, 2]]) p.pix(x, y, '#fff8d0');
+  },
+  cash: (p) => {
+    p.oval(8, 10, 6, 5, OUTLINE);
+    p.oval(8, 10, 5, 4, '#b8975e');
+    p.rect(6, 3, 4, 3, OUTLINE);
+    p.rect(7, 4, 2, 1, '#8a6d3f');
+    p.rect(7, 8, 2, 5, '#3a8a3a');
+    p.rect(6, 9, 4, 1, '#3a8a3a');
+    p.rect(6, 11, 4, 1, '#3a8a3a');
+  },
+  watch: (p) => {
+    p.rect(6, 0, 4, 16, OUTLINE);
+    p.rect(7, 1, 2, 14, '#6a4426');
+    p.oval(8, 8, 5, 5, OUTLINE);
+    p.oval(8, 8, 4, 4, '#e0b830');
+    p.oval(8, 8, 3, 3, '#f8f8f0');
+    p.rect(8, 6, 1, 3, OUTLINE);
+    p.rect(8, 8, 2, 1, OUTLINE);
+  },
+  goldbar: (p) => {
+    for (const [x, y] of [[1, 9], [8, 9], [4, 4]]) {
+      p.rect(x, y, 7, 5, OUTLINE);
+      p.rect(x + 1, y + 1, 5, 3, '#e8c038');
+      p.rect(x + 1, y + 1, 5, 1, '#fff0a0');
+    }
+  },
+  trophy: (p) => {
+    p.rect(3, 1, 10, 8, OUTLINE);
+    p.rect(4, 2, 8, 6, '#e8c038');
+    p.rect(4, 2, 8, 1, '#fff0a0');
+    p.rect(1, 2, 2, 4, OUTLINE);
+    p.rect(13, 2, 2, 4, OUTLINE);
+    p.rect(7, 9, 2, 3, OUTLINE);
+    p.rect(4, 12, 8, 3, OUTLINE);
+    p.rect(5, 13, 6, 1, '#b08a20');
+    // a tiny dog paw
+    p.oval(8, 5.5, 1.5, 1.3, '#6a4426');
+    p.pix(6, 3, '#6a4426');
+    p.pix(10, 3, '#6a4426');
   },
 };
 
@@ -850,6 +1001,40 @@ function drawFurniture(kind: FurnitureKind, p: Pen, w: number, h: number, rng: R
       p.rect(W - 4, 6, 1, 4, '#f0f0a0');
       p.rect(W - 4, H - 10, 1, 4, '#f0f0a0');
       break;
+    // -------------------------------------------- the secret village (World 3)
+    case 'house_blue':
+    case 'house_green': {
+      const [roof, roofD, door] = kind === 'house_blue' ? ['#3a6ad0', '#2a4a98', '#1e3a7a'] : ['#3aa04a', '#287a34', '#1e5a26'];
+      p.rect(0, 0, W, H - 14, OUTLINE);
+      // shingled roof seen from above, ridge in the middle
+      for (let y = 1; y < H - 15; y += 3) {
+        p.rect(1, y, W - 2, 3, y < (H - 14) / 2 ? roof : roofD);
+        for (let x = (y % 2) * 4 + 1; x < W - 1; x += 8) p.rect(x, y + 2, 1, 1, OUTLINE);
+      }
+      p.rect(1, (H - 14) / 2, W - 2, 1, '#e8e8f0');
+      p.rect(W - 18, 4, 6, 8, '#7a3a2a');
+      p.rect(W - 18, 4, 6, 1, OUTLINE);
+      // front wall with a door and two windows
+      p.rect(0, H - 14, W, 14, OUTLINE);
+      p.rect(1, H - 13, W - 2, 12, '#e8dcc0');
+      p.rect(W / 2 - 5, H - 12, 10, 12, OUTLINE);
+      p.rect(W / 2 - 4, H - 11, 8, 11, door);
+      p.pix(W / 2 + 2, H - 6, '#f0d040');
+      for (const x of [8, W - 18]) {
+        p.rect(x, H - 11, 10, 7, OUTLINE);
+        p.rect(x + 1, H - 10, 8, 5, '#a8d8f0');
+        p.rect(x + 5, H - 10, 1, 5, OUTLINE);
+      }
+      break;
+    }
+    case 'well':
+      p.oval(8, 9, 7, 6, OUTLINE);
+      p.oval(8, 9, 6, 5, '#8d8577');
+      p.oval(8, 9, 4, 3, '#1a2a3a');
+      p.rect(2, 1, 12, 2, WOOD_D);
+      p.rect(2, 1, 1, 8, WOOD_D);
+      p.rect(13, 1, 1, 8, WOOD_D);
+      break;
   }
 }
 
@@ -877,6 +1062,13 @@ export function generateArt(scene: Phaser.Scene, furniture: Furniture[]) {
   );
   makeCanvas(scene, 'markus_sleep', ART, ART, (p) => p.sprite(MARKUS_HEAD, { ...MARKUS_PAL, z: '#b08070' }));
   makeCanvas(scene, 'markus_awake', ART, ART, (p) => p.sprite(MARKUS_HEAD, { ...MARKUS_PAL, z: '#3aa0a0' }));
+  makeCanvas(scene, 'vivaan', ART, ART, (p) => p.sprite(VIVAAN, VIVAAN_PAL));
+  makeCanvas(scene, 'vivaan_sleep', ART, ART, (p) => p.sprite(VIVAAN_HEAD, { ...VIVAAN_PAL, z: '#4a2a20' }));
+  makeCanvas(scene, 'vivaan_awake', ART, ART, (p) => p.sprite(VIVAAN_HEAD, { ...VIVAAN_PAL, z: '#ffffff' }));
+  makeCanvas(scene, 'snute_angry', ART, ART, (p) => {
+    p.sprite(DOG, { ...DOG_PAL, e: '#ff2020', b: '#c04020' });
+    p.rect(12, 5, 3, 1, OUTLINE); // angry brow
+  });
 
   for (const type of Object.keys(ITEM_DRAW) as ItemType[]) makeCanvas(scene, itemKey(type), ART, ART, ITEM_DRAW[type]);
 
@@ -892,6 +1084,16 @@ export function generateArt(scene: Phaser.Scene, furniture: Furniture[]) {
     p.rect(1, 1, 4, 6, '#f0d040');
     p.pix(2, 3, OUTLINE);
     p.pix(3, 3, OUTLINE);
+  });
+  // Vivaan throws sushi.
+  makeCanvas(scene, 'proj_sushi', 7, 6, (p) => {
+    p.rect(0, 0, 7, 6, OUTLINE);
+    p.rect(1, 2, 5, 3, '#f8f8f0');
+    p.rect(1, 1, 5, 2, '#ff7a4a');
+  });
+  makeCanvas(scene, 'flame', 6, 6, (p) => {
+    p.oval(3, 3, 3, 3, '#ff7a20');
+    p.oval(3, 3, 2, 2, '#ffd040');
   });
   makeCanvas(scene, 'locked_door', ART, ART, (p) => {
     p.rect(0, 0, 16, 16, '#5a5e66');

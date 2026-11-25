@@ -105,6 +105,7 @@ export const sfx = {
     tone(180, 0, 0.1, 'square', 0.06, 60);
   },
   stun: () => tone(1200, 0.05, 0.5, 'sine', 0.06, 300),
+  knock: () => [0, 0.16].forEach((t) => tone(140, t, 0.08, 'triangle', 0.12, 90)),
   hurt: () => tone(220, 0, 0.18, 'sawtooth', 0.08, 110),
   buy: () => [784, 988, 1175, 1568].forEach((n, i) => tone(n, i * 0.07, 0.15, 'triangle', 0.08)),
   deny: () => tone(200, 0, 0.2, 'square', 0.06, 150),

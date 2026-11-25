@@ -1,9 +1,9 @@
 // Game balance. Prices, entry fees, spawn counts and timings here MUST match
 // the SQL functions in supabase/migrations, which validate every run server-side.
 
-/** easy/hard = World 1 (the President's villa), w2 = World 2 (Markus' house). */
-export type Level = 'easy' | 'hard' | 'w2';
-export type World = 'w1' | 'w2';
+/** easy/hard = World 1 (the President's villa), w2 = World 2 (Markus' house), w3 = World 3 (Silas' house + the secret village). */
+export type Level = 'easy' | 'hard' | 'w2' | 'w3';
+export type World = 'w1' | 'w2' | 'w3';
 export type ItemType =
   | 'diamond'
   | 'brunost'
@@ -18,17 +18,32 @@ export type ItemType =
   | 'mac'
   | 'pc'
   | 'snute'
-  | 'bosscard';
-export type Ability = 'invisibility' | 'shapeshift' | 'gun';
-export type Purchase = Ability | 'world2' | 'double' | 'silas_skin' | 'markus_skin';
-export type Skin = 'thief' | 'silas' | 'markus';
+  | 'bosscard'
+  | 'backpack'
+  | 'ipad'
+  | 'phone'
+  | 'sushi'
+  | 'gomu'
+  | 'strawhat'
+  | 'vivaanchest'
+  | 'cash'
+  | 'watch'
+  | 'goldbar'
+  | 'trophy';
+export type Ability = 'invisibility' | 'shapeshift' | 'gun' | 'flamethrower' | 'energy';
+export type Purchase = Ability | 'world2' | 'double' | 'silas_skin' | 'markus_skin' | 'world3' | 'vivaan_skin';
+export type Skin = 'thief' | 'silas' | 'markus' | 'vivaan';
 
-export const worldOf = (l: Level): World => (l === 'w2' ? 'w2' : 'w1');
+export const worldOf = (l: Level): World => (l === 'w2' ? 'w2' : l === 'w3' ? 'w3' : 'w1');
 
 export const ITEMS: Record<World, ItemType[]> = {
   w1: ['diamond', 'brunost', 'ostehovel', 'fiskekaker', 'brus', 'krone', 'pokemon'],
   w2: ['pokemon', 'nintendo', 'playstation', 'gta6', 'mac', 'pc', 'snute', 'bosscard'],
+  w3: ['cash', 'pc', 'backpack', 'watch', 'ipad', 'goldbar', 'phone', 'snute', 'sushi', 'gomu', 'strawhat', 'vivaanchest', 'trophy'],
 };
+
+/** Items that are not lying around at the start: the rare Snute and boss drops. */
+export const SPECIAL_ITEMS: ItemType[] = ['snute', 'bosscard', 'vivaanchest', 'trophy'];
 
 export const PRICES: Record<Level, Partial<Record<ItemType, number>>> = {
   easy: {
@@ -59,17 +74,39 @@ export const PRICES: Record<Level, Partial<Record<ItemType, number>>> = {
     snute: 1_000_000_000,
     bosscard: 5_000_000_000,
   },
+  w3: {
+    cash: 1_000_000_000,
+    pc: 5_000_000_000,
+    backpack: 10_000_000_000,
+    watch: 10_000_000_000,
+    ipad: 20_000_000_000,
+    goldbar: 50_000_000_000,
+    phone: 100_000_000_000,
+    snute: 100_000_000_000,
+    sushi: 200_000_000_000,
+    gomu: 500_000_000_000,
+    strawhat: 1_000_000_000_000,
+    vivaanchest: 1_000_000_000_000,
+    trophy: 100_000_000_000_000,
+  },
 };
 
 export const price = (l: Level, t: ItemType) => PRICES[l][t] ?? 0;
 
-/** Max of each valuable per run. Snute only spawns when the server says so; the boss card drops from Markus. */
+/** Max of each valuable per run. Snute only spawns when the server says so; boss drops appear once per fight. */
 export const SPAWN_COUNTS: Record<World, Partial<Record<ItemType, number>>> = {
   w1: { diamond: 30, brunost: 16, ostehovel: 10, fiskekaker: 8, brus: 5, krone: 3, pokemon: 2 },
   w2: { pokemon: 8, nintendo: 8, playstation: 6, gta6: 5, mac: 4, pc: 3, snute: 1, bosscard: 1 },
+  w3: {
+    cash: 6, pc: 8, backpack: 7, watch: 3, ipad: 6, goldbar: 2, phone: 4, snute: 1,
+    sushi: 3, gomu: 2, strawhat: 1, vivaanchest: 1, trophy: 1,
+  },
 };
 
-export const ENTRY_FEE: Record<Level, number> = { easy: 0, hard: 100_000, w2: 0 };
+/** Valuables found only inside the village cabins. */
+export const VILLAGE_ITEMS: ItemType[] = ['cash', 'watch', 'goldbar'];
+
+export const ENTRY_FEE: Record<Level, number> = { easy: 0, hard: 100_000, w2: 0, w3: 0 };
 
 export const SHOP_PRICES: Record<Purchase, number> = {
   invisibility: 1_000_000,
@@ -79,20 +116,59 @@ export const SHOP_PRICES: Record<Purchase, number> = {
   double: 1_000_000_000,
   silas_skin: 5_000_000_000,
   markus_skin: 10_000_000_000,
+  world3: 1_000_000_000_000,
+  flamethrower: 2_000_000_000_000,
+  energy: 5_000_000_000_000,
+  vivaan_skin: 20_000_000_000_000,
 };
 
-export const ABILITY_DURATION = 5; // seconds (invisibility, shapeshift, gun stun)
+export const ABILITY_DURATION = 5; // seconds (invisibility, shapeshift, gun/flamethrower stun)
+export const ENERGY_DURATION = 10;
+export const ENERGY_SPEED = 1.8;
 export const ABILITY_COOLDOWN = 10; // seconds, counted after the effect ends
+export const abilityDuration = (a: Ability) => (a === 'energy' ? ENERGY_DURATION : ABILITY_DURATION);
 
 export const RUN_SECONDS = 180;
 export const STEAL_SECONDS = 1;
 export const GUARD_COUNT = 20;
 export const SNUTE_CHANCE = 0.1;
 
-export const BOSS_HP = 200;
 export const PLAYER_HP = 100;
 export const GUN_DAMAGE = 10;
 export const GUN_COOLDOWN = 0.35;
+export const FLAME_DAMAGE = 50;
+export const FLAME_COOLDOWN = 0.6;
+
+export type BossKind = 'markus' | 'vivaan' | 'snute';
+
+export interface BossStats {
+  name: string;
+  hp: number;
+  speed: number;
+  contactDamage: number;
+  /** Seconds between thrown projectiles; 0 = does not throw. */
+  throwEvery: number;
+  throwDamage: number;
+  projectiles: string[];
+  texture: string;
+  scale: number;
+  drop: ItemType;
+}
+
+export const BOSSES: Record<BossKind, BossStats> = {
+  markus: {
+    name: 'Markus', hp: 200, speed: 88, contactDamage: 20, throwEvery: 1.3, throwDamage: 12,
+    projectiles: ['proj_gengar', 'proj_mimikyu'], texture: 'markus', scale: 1.7, drop: 'bosscard',
+  },
+  vivaan: {
+    name: 'Vivaan', hp: 500, speed: 96, contactDamage: 22, throwEvery: 1.0, throwDamage: 14,
+    projectiles: ['proj_sushi'], texture: 'vivaan', scale: 1.8, drop: 'vivaanchest',
+  },
+  snute: {
+    name: 'Snute', hp: 500, speed: 118, contactDamage: 25, throwEvery: 0, throwDamage: 0,
+    projectiles: [], texture: 'snute_angry', scale: 2.4, drop: 'trophy',
+  },
+};
 
 export const TILE = 32;
 
@@ -109,11 +185,12 @@ export const GUARD_STATS: Record<Level, GuardStats> = {
   easy: { patrolSpeed: 45, chaseSpeed: 95, viewRange: 4, viewAngle: 70, giveUp: 2, alertRadius: 6 },
   hard: { patrolSpeed: 70, chaseSpeed: 128, viewRange: 7, viewAngle: 100, giveUp: 6, alertRadius: 14 },
   w2: { patrolSpeed: 75, chaseSpeed: 134, viewRange: 7.5, viewAngle: 105, giveUp: 7, alertRadius: 14 },
+  w3: { patrolSpeed: 80, chaseSpeed: 138, viewRange: 8, viewAngle: 110, giveUp: 8, alertRadius: 15 },
 };
 
 /** Texture of the guards on each level (also what Shapeshifting turns you into). */
-export const GUARD_SPRITE: Record<Level, string> = { easy: 'snute', hard: 'silas', w2: 'markus' };
+export const GUARD_SPRITE: Record<Level, string> = { easy: 'snute', hard: 'silas', w2: 'markus', w3: 'vivaan' };
 
-export const SKIN_SPRITE: Record<Skin, string> = { thief: 'thief', silas: 'silas_white', markus: 'markus' };
+export const SKIN_SPRITE: Record<Skin, string> = { thief: 'thief', silas: 'silas_white', markus: 'markus', vivaan: 'vivaan' };
 
 export const PLAYER_SPEED = 140;

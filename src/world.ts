@@ -1,9 +1,9 @@
 import Phaser from 'phaser';
-import { buildVilla, buildHouse, W, H, type GameMap } from './map';
+import { buildVilla, buildHouse, buildSilasHouse, W, H, type GameMap } from './map';
 import { furnitureKey } from './art';
 import { TILE, type World } from './config';
 
-export const maps: Record<World, GameMap> = { w1: buildVilla(), w2: buildHouse() };
+export const maps: Record<World, GameMap> = { w1: buildVilla(), w2: buildHouse(), w3: buildSilasHouse() };
 
 /** Shared event bus between the Phaser scenes and the DOM UI. */
 export const bus = new Phaser.Events.EventEmitter();

@@ -45,7 +45,12 @@ export type RoomId =
   | 'vault'
   | 'bathroom'
   | 'tvroom'
-  | 'gaming';
+  | 'gaming'
+  | 'bedroom1'
+  | 'bedroom2'
+  | 'dining'
+  | 'village'
+  | 'cabin';
 
 interface Rect {
   x0: number;
@@ -57,6 +62,8 @@ interface Rect {
 interface RoomDef extends Rect {
   id: RoomId;
   floor: T;
+  /** Overrides the map's wall tile (the village cabins are stone). */
+  wall?: T;
 }
 
 export type FurnitureKind =
@@ -91,7 +98,10 @@ export type FurnitureKind =
   | 'diningtable'
   | 'aquarium'
   | 'trampoline'
-  | 'car';
+  | 'car'
+  | 'house_blue'
+  | 'house_green'
+  | 'well';
 
 export interface Furniture {
   kind: FurnitureKind;
@@ -102,6 +112,22 @@ export interface Furniture {
 }
 
 const f = (kind: FurnitureKind, x: number, y: number, w = 1, h = 1): Furniture => ({ kind, x, y, w, h });
+
+export type InteractKind = 'toVillage' | 'toHouse' | 'blueHouse' | 'greenHouse';
+
+/** Something the player can tap to walk up to and use (the red car, the village doors). */
+export interface Interactable {
+  kind: InteractKind;
+  /** Tapping inside this tile rect selects it. */
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  /** Tile the player walks to before it triggers. */
+  approach: { x: number; y: number };
+  /** For the cars: tile the player arrives at. */
+  dest?: { x: number; y: number };
+}
 
 interface MapDef {
   seed: number;
@@ -122,6 +148,7 @@ interface MapDef {
   outdoorRooms: (Rect & { id: RoomId })[];
   /** No trees in these areas. */
   treeFree: Rect[];
+  interactables?: Interactable[];
   decorate: (tiles: T[][]) => void;
 }
 
@@ -280,6 +307,111 @@ const HOUSE: MapDef = {
   },
 };
 
+// ---------------------------------------------------------------- World 3: Silas' house and the secret village
+
+const SILAS_EXIT = { x0: 18, y0: 44, x1: 26, y1: 49 };
+/** The village lies behind a hedge east of the house; only the red car gets you there. */
+const VILLAGE = { x0: 49, y0: 1, x1: 70, y1: 50 };
+
+const SILAS_HOUSE: MapDef = {
+  seed: 3033,
+  wall: T.ModernWall,
+  rooms: [
+    { id: 'bedroom1', x0: 3, y0: 3, x1: 16, y1: 15, floor: T.GreyCarpet },
+    { id: 'bedroom2', x0: 16, y0: 3, x1: 28, y1: 15, floor: T.Carpet },
+    { id: 'bathroom', x0: 28, y0: 3, x1: 36, y1: 15, floor: T.WhiteTile },
+    { id: 'tvroom', x0: 36, y0: 3, x1: 46, y1: 15, floor: T.GreyCarpet },
+    { id: 'hallway', x0: 3, y0: 15, x1: 46, y1: 20, floor: T.Parquet },
+    { id: 'kitchen', x0: 3, y0: 20, x1: 18, y1: 40, floor: T.Kitchen },
+    { id: 'hallway', x0: 18, y0: 20, x1: 26, y1: 40, floor: T.Parquet },
+    { id: 'dining', x0: 26, y0: 20, x1: 36, y1: 40, floor: T.Wood },
+    { id: 'living', x0: 36, y0: 20, x1: 46, y1: 40, floor: T.Laminate },
+    // village cabins
+    { id: 'cabin', x0: 50, y0: 13, x1: 57, y1: 21, floor: T.Wood, wall: T.Wall },
+    { id: 'cabin', x0: 63, y0: 13, x1: 70, y1: 21, floor: T.Wood, wall: T.Wall },
+    { id: 'cabin', x0: 50, y0: 27, x1: 57, y1: 35, floor: T.Wood, wall: T.Wall },
+  ],
+  doors: [
+    [9, 15, T.ModernDoor], [10, 15, T.ModernDoor], // bedroom 1 (Vivaan) - hall
+    [22, 15, T.ModernDoor], [23, 15, T.ModernDoor], // bedroom 2 - hall
+    [32, 15, T.ModernDoor], // bathroom - hall
+    [41, 15, T.ModernDoor], [42, 15, T.ModernDoor], // tv room - hall
+    [10, 20, T.ModernDoor], [11, 20, T.ModernDoor], // kitchen - hall
+    [19, 20, T.Parquet], [20, 20, T.Parquet], [21, 20, T.Parquet], [22, 20, T.Parquet], [23, 20, T.Parquet], [24, 20, T.Parquet], [25, 20, T.Parquet],
+    [31, 20, T.ModernDoor], [32, 20, T.ModernDoor], // dining - hall
+    [41, 20, T.ModernDoor], [42, 20, T.ModernDoor], // living - hall
+    [18, 30, T.ModernDoor], [18, 31, T.ModernDoor], // foyer - kitchen
+    [26, 30, T.ModernDoor], [26, 31, T.ModernDoor], // foyer - dining
+    [36, 28, T.ModernDoor], [36, 29, T.ModernDoor], // dining - living
+    [21, 40, T.ModernDoor], [22, 40, T.ModernDoor], [23, 40, T.ModernDoor], // front door
+    [3, 30, T.ModernDoor], // kitchen back door
+    [46, 30, T.ModernDoor], // living room patio door
+    [53, 21, T.Door], [54, 21, T.Door], // cabins
+    [66, 21, T.Door], [67, 21, T.Door],
+    [53, 35, T.Door], [54, 35, T.Door],
+  ],
+  furniture: [
+    // bedroom 1 (Vivaan sleeps here)
+    f('modernbed', 5, 5, 2, 3), f('closet', 11, 4, 3, 1), f('pcdesk', 4, 11, 1, 3), f('beanbag', 14, 13), f('plant', 15, 4),
+    // bedroom 2
+    f('modernbed', 17, 5, 2, 3), f('closet', 22, 4, 3, 1), f('pcdesk', 27, 10, 1, 3), f('beanbag', 19, 13), f('plant', 27, 4),
+    // bathroom
+    f('tub', 29, 4, 3, 2), f('kcounter', 33, 4, 2, 1), f('toilet', 35, 4), f('plant', 35, 14),
+    // tv room
+    f('tv', 39, 4, 4, 1), f('couch', 38, 9, 6, 1), f('coffeetable', 39, 11, 4, 1), f('beanbag', 45, 13),
+    // hallway
+    f('plant', 4, 16), f('plant', 45, 19), f('shelf', 14, 16, 2, 1), f('shelf', 34, 16, 2, 1), f('plant', 19, 39), f('plant', 25, 39),
+    // kitchen
+    f('kcounter', 4, 21, 5, 1), f('fridge', 14, 21, 2, 1), f('kcounter', 8, 27, 5, 2), f('plant', 4, 39), f('plant', 17, 39),
+    // dining area
+    f('diningtable', 28, 25, 6, 3), f('diningtable', 28, 33, 6, 2), f('plant', 35, 21), f('plant', 27, 39),
+    // living room
+    f('shelf', 44, 22, 2, 1), f('couch', 38, 31, 6, 1), f('coffeetable', 39, 33, 4, 2), f('aquarium', 41, 38, 4, 1), f('plant', 37, 39),
+    // garden: the red car to the secret village
+    f('car', 29, 45, 3, 2), f('trampoline', 8, 44, 3, 3),
+    // the village
+    f('house_blue', 51, 3, 6, 5), f('house_green', 63, 3, 6, 5), f('well', 65, 30),
+    f('chest', 51, 14), f('barrel', 56, 14), f('table', 54, 17, 2, 2),
+    f('shelf', 64, 14, 2, 1), f('barrel', 69, 14), f('chest', 69, 20),
+    f('chest', 56, 28), f('table', 51, 29, 2, 2), f('barrel', 51, 34),
+    f('car', 59, 46, 3, 2),
+  ],
+  house: { x0: 3, y0: 3, x1: 46, y1: 40 },
+  exitZone: SILAS_EXIT,
+  playerStart: { x: 22, y: 47 },
+  sleeperBed: { x: 5, y: 5 },
+  sleeperRoom: 'bedroom1',
+  bossDoors: [
+    [9, 15],
+    [10, 15],
+  ],
+  outdoorRooms: [{ id: 'village', ...VILLAGE }],
+  treeFree: [
+    { x0: 16, y0: 41, x1: 34, y1: 50 },
+    { x0: 1, y0: 28, x1: 3, y1: 33 },
+    { x0: 49, y0: 40, x1: 70, y1: 50 },
+  ],
+  interactables: [
+    { kind: 'toVillage', x: 29, y: 45, w: 3, h: 2, approach: { x: 30, y: 44 }, dest: { x: 60, y: 44 } },
+    { kind: 'toHouse', x: 59, y: 46, w: 3, h: 2, approach: { x: 60, y: 45 }, dest: { x: 30, y: 43 } },
+    { kind: 'blueHouse', x: 51, y: 3, w: 6, h: 5, approach: { x: 54, y: 8 } },
+    { kind: 'greenHouse', x: 63, y: 3, w: 6, h: 5, approach: { x: 66, y: 8 } },
+  ],
+  decorate: (tiles) => {
+    fill(tiles, { x0: 21, y0: 41, x1: 23, y1: 49 }, T.Concrete);
+    fill(tiles, SILAS_EXIT, T.Concrete);
+    fill(tiles, { x0: 27, y0: 43, x1: 32, y1: 44 }, T.Concrete);
+    for (let y = 1; y < H - 1; y++) tiles[y][48] = T.Hedge;
+    // village streets
+    fill(tiles, { x0: 59, y0: 2, x1: 61, y1: 45 }, T.Path);
+    fill(tiles, { x0: 53, y0: 8, x1: 58, y1: 9 }, T.Path);
+    fill(tiles, { x0: 62, y0: 8, x1: 67, y1: 9 }, T.Path);
+    fill(tiles, { x0: 53, y0: 22, x1: 58, y1: 23 }, T.Path);
+    fill(tiles, { x0: 62, y0: 22, x1: 67, y1: 23 }, T.Path);
+    fill(tiles, { x0: 53, y0: 36, x1: 58, y1: 37 }, T.Path);
+  },
+};
+
 // ---------------------------------------------------------------- builder
 
 export interface GameMap {
@@ -297,6 +429,7 @@ export interface GameMap {
   sleeperBed: { x: number; y: number };
   sleeperRoom: RoomId;
   bossDoors: [number, number][];
+  interactables: Interactable[];
 }
 
 const inRect = (x: number, y: number, r: Rect) => x >= r.x0 && x <= r.x1 && y >= r.y0 && y <= r.y1;
@@ -317,7 +450,7 @@ function build(world: World, def: MapDef): GameMap {
   for (const r of def.rooms)
     for (let y = r.y0; y <= r.y1; y++)
       for (let x = r.x0; x <= r.x1; x++)
-        if (x === r.x0 || x === r.x1 || y === r.y0 || y === r.y1) tiles[y][x] = def.wall;
+        if (x === r.x0 || x === r.x1 || y === r.y0 || y === r.y1) tiles[y][x] = r.wall ?? def.wall;
   for (const r of def.rooms) fill(tiles, { x0: r.x0 + 1, y0: r.y0 + 1, x1: r.x1 - 1, y1: r.y1 - 1 }, r.floor);
   for (const [x, y, t] of def.doors) tiles[y][x] = t;
   def.decorate(tiles);
@@ -387,8 +520,10 @@ function build(world: World, def: MapDef): GameMap {
     sleeperBed: def.sleeperBed,
     sleeperRoom: def.sleeperRoom,
     bossDoors: def.bossDoors,
+    interactables: def.interactables ?? [],
   };
 }
 
 export const buildVilla = () => build('w1', VILLA);
 export const buildHouse = () => build('w2', HOUSE);
+export const buildSilasHouse = () => build('w3', SILAS_HOUSE);

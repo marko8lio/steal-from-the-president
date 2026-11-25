@@ -47,7 +47,36 @@ All graphics and sounds are generated in code.
 - World 2 shop: **Double money** 1b (permanent ×2 in every world), **Gun** 1b (stuns everyone in your
   room for 5 s, 10 s cooldown, works in both worlds), **Silas skin** 5b, **Markus skin** 10b (looks only).
 
-Leaderboard: total fortune, best run (easy), best run (hard) and best run (World 2).
+### World 3 – Silas' house (unlock once for 1t)
+
+| Valuable | Value |
+|---|---|
+| PC | 5b |
+| Backpack | 10b |
+| iPad | 20b |
+| Phone | 100b |
+| Sushi | 200b |
+| Gomu Gomu fruit | 500b |
+| Straw hat | 1t |
+| Snute (in 1 of 10 runs, the server decides) | 100b |
+| Vivaan's treasure chest (boss drop) | 1t |
+
+- 20 Vivaan guards, a bit better than Markus.
+- Vivaan sleeps in bedroom 1. Only the **Flamethrower** wakes him: boss fight, 500 HP.
+  Flamethrower does 50 damage per shot, the Gun 10.
+- World 3 shop: **Flamethrower** 2t (also stuns the room like the Gun, in every world), **Energy** 5t
+  (run 1.8× faster for 10 s, 10 s cooldown, `C`), **Vivaan skin** 20t (looks only). Flamethrower: `F`.
+
+**The secret village.** Tap the red car outside Silas' house to drive to a hidden village (the clock keeps
+running; drive back to escape). Three cabins hold money bags (1b), gold watches (10b) and gold bars (50b).
+Knock on the **blue house** with a weapon and an angry Snute (500 HP) attacks; beat him for a 100t trophy,
+once per player. The **green house** has an admin panel.
+
+**Admin panel.** The password is checked by the `admin_login` function and stored only as a bcrypt hash in
+`admin_config` (never in this repo). Admins can give themselves money, unlock everything and fight the angry
+Snute again. Admin players get a 🛠️ badge and are hidden from the leaderboard.
+
+Leaderboard: total fortune, best run (easy), best run (hard), best run (World 2) and best run (World 3).
 
 ## Local development
 
@@ -66,7 +95,14 @@ To connect to Supabase locally, copy `.env.example` to `.env.local` and fill in 
    (Players get an anonymous account tied to their browser, and pick a nickname.)
 3. **SQL Editor → New query**: paste the contents of
    [`supabase/migrations/001_init.sql`](supabase/migrations/001_init.sql) and run it, then do the
-   same with [`supabase/migrations/002_world2.sql`](supabase/migrations/002_world2.sql).
+   same with [`002_world2.sql`](supabase/migrations/002_world2.sql) and
+   [`003_world3.sql`](supabase/migrations/003_world3.sql) (or run `npx supabase db push`).
+   Then set the admin password (replace `<password>`):
+   ```sql
+   insert into public.admin_config (id, password_hash)
+   values (1, extensions.crypt('<password>', extensions.gen_salt('bf')))
+   on conflict (id) do update set password_hash = excluded.password_hash;
+   ```
 4. **Project Settings → API**: copy the *Project URL* and the *anon / publishable key*.
 
 The game never writes tables directly. Everything goes through `security definer` functions
@@ -92,5 +128,5 @@ and computes the loot value itself).
 
 Prices, spawn counts, entry fees and timings are in [`src/config.ts`](src/config.ts) **and**
 in the SQL functions `item_price`, `item_spawn_count`, `shop_price`, `start_run` and `finish_run`
-(latest versions in `002_world2.sql`).
+(latest versions in `003_world3.sql`).
 Keep them in sync, then re-run the changed functions in the SQL editor.

@@ -1,10 +1,13 @@
 import Phaser from 'phaser';
 import { buildWorld, maps, bus } from '../world';
-import { W, H, type GameMap, type RoomId } from '../map';
+import { W, H, type GameMap, type Interactable, type RoomId } from '../map';
 import {
   ABILITY_COOLDOWN,
   ABILITY_DURATION,
-  BOSS_HP,
+  BOSSES,
+  ENERGY_SPEED,
+  FLAME_COOLDOWN,
+  FLAME_DAMAGE,
   GUARD_COUNT,
   GUARD_SPRITE,
   GUARD_STATS,
@@ -16,11 +19,14 @@ import {
   RUN_SECONDS,
   SKIN_SPRITE,
   SPAWN_COUNTS,
+  SPECIAL_ITEMS,
   STEAL_SECONDS,
   TILE,
+  abilityDuration,
   price,
   worldOf,
   type Ability,
+  type BossKind,
   type GuardStats,
   type ItemType,
   type Level,
@@ -40,6 +46,8 @@ export interface GameStart {
   skin: Skin;
   double: boolean;
   snute: boolean;
+  /** The angry Snute in the village was already beaten (once per player). */
+  snuteBeaten: boolean;
 }
 
 export interface AbilityState {
@@ -54,14 +62,15 @@ export interface HudState {
   room: RoomId;
   abilities: Record<Ability, AbilityState>;
   /** Set during the boss fight. */
-  boss: { hp: number; max: number; playerHp: number; playerMax: number } | null;
+  boss: { name: string; hp: number; max: number; playerHp: number; playerMax: number } | null;
 }
 
 export type EndReason = 'escaped' | 'caught' | 'time' | 'quit';
 
 const RADIUS = 9;
 const rand = Math.random;
-const ABILITIES: Ability[] = ['invisibility', 'shapeshift', 'gun'];
+const ABILITIES: Ability[] = ['invisibility', 'shapeshift', 'gun', 'flamethrower', 'energy'];
+type Weapon = 'gun' | 'flamethrower';
 
 /** Which rooms each valuable tends to spawn in. */
 const ITEM_ROOMS: Record<World, Partial<Record<ItemType, Partial<Record<RoomId, number>>>>> = {
@@ -85,12 +94,27 @@ const ITEM_ROOMS: Record<World, Partial<Record<ItemType, Partial<Record<RoomId, 
     pc: { gaming: 5, bedroom: 1 },
     snute: { kitchen: 1, living: 1, hallway: 1, outside: 1 },
   },
+  w3: {
+    pc: { bedroom2: 2, tvroom: 2, living: 1, bedroom1: 1 },
+    backpack: { bedroom2: 3, bedroom1: 1, hallway: 1, dining: 1 },
+    ipad: { living: 2, tvroom: 2, bedroom2: 2, kitchen: 1 },
+    phone: { living: 1, bedroom2: 2, kitchen: 1, dining: 1 },
+    sushi: { kitchen: 4, dining: 3 },
+    gomu: { kitchen: 1, dining: 1, bedroom2: 1, bedroom1: 1 },
+    strawhat: { bedroom1: 1, bedroom2: 1 },
+    snute: { kitchen: 1, living: 1, hallway: 1, dining: 1 },
+    cash: { cabin: 1 },
+    watch: { cabin: 1 },
+    goldbar: { cabin: 1 },
+  },
 };
 
 const GUARD_ROOMS: Record<World, Partial<Record<RoomId, number>>> = {
   w1: { vault: 3, bedroom: 2, kitchen: 2, living: 2, hallway: 3, pool: 2, outsidePool: 1, outside: 3, bathroom1: 1, bathroom2: 1 },
   // Nobody guards Markus' bedroom: he does that himself.
   w2: { gaming: 3, tvroom: 3, kitchen: 3, living: 4, hallway: 4, bathroom: 1, outside: 3 },
+  // Nobody can reach the village: only the red car goes there.
+  w3: { bedroom1: 2, bedroom2: 3, tvroom: 3, kitchen: 3, dining: 3, living: 3, hallway: 4, bathroom: 1, outside: 3 },
 };
 
 interface Item {
@@ -127,6 +151,7 @@ interface Guard {
 }
 
 interface Boss {
+  kind: BossKind;
   x: number;
   y: number;
   hp: number;
@@ -148,6 +173,7 @@ interface Projectile {
   vx: number;
   vy: number;
   life: number;
+  damage: number;
   sprite: Phaser.GameObjects.Image;
 }
 
@@ -164,6 +190,8 @@ export class GameScene extends Phaser.Scene {
   private skin: Skin = 'thief';
   private mult = 1;
   private snute = false;
+  private snuteBeaten = false;
+  private targetInteract: Interactable | null = null;
 
   private player!: Phaser.GameObjects.Image;
   private playerShadow!: Phaser.GameObjects.Image;
@@ -181,14 +209,15 @@ export class GameScene extends Phaser.Scene {
   private loot = 0;
   private guards: Guard[] = [];
 
-  // The sleeper: the President in World 1, Markus in World 2.
+  // The sleeper: the President in World 1, Markus in World 2, Vivaan in World 3.
   private sleeper!: Phaser.GameObjects.Image;
   private sleeperPos: Pt = { x: 0, y: 0 };
   private zzz!: Phaser.GameObjects.Text;
   private noise = 0;
   private awakeLeft = 0;
+  private sleeperWoken = false;
 
-  // Boss fight (World 2).
+  // Boss fights: Markus (World 2), Vivaan and the angry Snute (World 3).
   private boss: Boss | null = null;
   private bossActive = false;
   private playerHp = PLAYER_HP;
@@ -220,12 +249,10 @@ export class GameScene extends Phaser.Scene {
     this.skin = data.skin;
     this.mult = data.double ? 2 : 1;
     this.snute = data.snute;
+    this.snuteBeaten = data.snuteBeaten;
+    this.targetInteract = null;
     const ab = (owned: boolean): AbilityState => ({ owned, active: 0, cooldown: 0 });
-    this.abilities = {
-      invisibility: ab(data.abilities.invisibility),
-      shapeshift: ab(data.abilities.shapeshift),
-      gun: ab(data.abilities.gun),
-    };
+    this.abilities = Object.fromEntries(ABILITIES.map((a) => [a, ab(data.abilities[a])])) as Record<Ability, AbilityState>;
     this.items = [];
     this.guards = [];
     this.stolen = {};
@@ -236,6 +263,7 @@ export class GameScene extends Phaser.Scene {
     this.armed = false;
     this.noise = 0;
     this.awakeLeft = 0;
+    this.sleeperWoken = false;
     this.boss = null;
     this.bossActive = false;
     this.playerHp = PLAYER_HP;
@@ -288,6 +316,8 @@ export class GameScene extends Phaser.Scene {
     this.input.keyboard?.on('keydown-Q', () => this.useAbility('invisibility'));
     this.input.keyboard?.on('keydown-E', () => this.useAbility('shapeshift'));
     this.input.keyboard?.on('keydown-R', () => this.useAbility('gun'));
+    this.input.keyboard?.on('keydown-F', () => this.useAbility('flamethrower'));
+    this.input.keyboard?.on('keydown-C', () => this.useAbility('energy'));
 
     const onUse = (a: Ability) => this.useAbility(a);
     const onQuit = () => this.endRun('quit');
@@ -301,7 +331,7 @@ export class GameScene extends Phaser.Scene {
       this.unlockDoors();
     });
 
-    if (this.snute) this.time.delayedCall(800, () => bus.emit('toast', 'snuteHere'));
+    if (this.snute) this.time.delayedCall(800, () => bus.emit('toast', 'snuteHere', { x: money(price(this.level, 'snute')) }));
     this.emitHud();
   }
 
@@ -338,14 +368,14 @@ export class GameScene extends Phaser.Scene {
   }
 
   private sleepTexture(awake: boolean) {
-    return `${this.world === 'w1' ? 'king' : 'markus'}_${awake ? 'awake' : 'sleep'}`;
+    return `${{ w1: 'king', w2: 'markus', w3: 'vivaan' }[this.world]}_${awake ? 'awake' : 'sleep'}`;
   }
 
   private spawnItems() {
     const used = new Set<string>();
     const counts = SPAWN_COUNTS[this.world];
     for (const type of ITEMS[this.world]) {
-      if (type === 'bosscard') continue; // dropped by Markus
+      if (SPECIAL_ITEMS.includes(type) && type !== 'snute') continue; // boss drops
       const n = type === 'snute' ? (this.snute ? 1 : 0) : (counts[type] ?? 0);
       for (let i = 0; i < n; i++) {
         for (let tries = 0; tries < 50; tries++) {
@@ -364,7 +394,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   private isValuable(value: number) {
-    return value >= (this.world === 'w2' ? 100_000_000 : price(this.level, 'brus'));
+    return value >= { w1: price(this.level, 'brus'), w2: 100_000_000, w3: 100_000_000_000 }[this.world];
   }
 
   private makeItem(type: ItemType, x: number, y: number): Item {
@@ -436,10 +466,24 @@ export class GameScene extends Phaser.Scene {
 
   private onTap(wx: number, wy: number, isTap: boolean) {
     if (this.ended) return;
-    if (isTap && this.bossActive && this.boss && Math.hypot(this.boss.x - wx, this.boss.y - wy) < 40) {
+    if (isTap && this.bossActive && this.boss && Math.hypot(this.boss.x - wx, this.boss.y - wy) < 20 * BOSSES[this.boss.kind].scale + 8) {
       this.shoot();
       return;
     }
+    if (isTap) {
+      const ia = this.gm.interactables.find(
+        (i) => wx >= i.x * TILE && wx < (i.x + i.w) * TILE && wy >= i.y * TILE && wy < (i.y + i.h) * TILE,
+      );
+      if (ia) {
+        this.targetItem = null;
+        this.stealProgress = 0;
+        this.targetInteract = ia;
+        this.walkTo(center(ia.approach.x), center(ia.approach.y));
+        this.tapMarker(center(ia.approach.x), center(ia.approach.y), 0x80d0ff);
+        return;
+      }
+    }
+    this.targetInteract = null;
     if (isTap) {
       const item = this.items
         .filter((it) => Math.hypot(it.x - wx, it.y - wy) < 26)
@@ -483,15 +527,24 @@ export class GameScene extends Phaser.Scene {
   private useAbility(a: Ability) {
     const s = this.abilities[a];
     if (this.ended || !s.owned) return;
-    if (a === 'gun' && this.bossActive) return this.shoot();
+    if ((a === 'gun' || a === 'flamethrower') && this.bossActive) return this.shoot(a);
     if (s.active > 0 || s.cooldown > 0) return;
-    if (a === 'gun') return this.stunRoom();
-    s.active = ABILITY_DURATION;
+    // Only fire wakes Vivaan.
+    if (a === 'flamethrower' && this.world === 'w3' && !this.sleeperWoken && this.room === this.gm.sleeperRoom) {
+      this.flameBurst(this.sleeperPos.x, this.sleeperPos.y);
+      return this.startBossFight('vivaan');
+    }
+    if (a === 'gun' || a === 'flamethrower') return this.stunRoom(a);
+    s.active = abilityDuration(a);
     sfx.ability();
-    this.puff(a === 'invisibility' ? 0xa0d8ff : 0xc080ff);
+    this.puff({ invisibility: 0xa0d8ff, shapeshift: 0xc080ff, energy: 0xffe040 }[a]);
     // Guards that were chasing lose track of you.
-    for (const g of this.guards) if (g.state === 'chase') this.startSearch(g, { ...this.pos });
+    if (a !== 'energy') for (const g of this.guards) if (g.state === 'chase') this.startSearch(g, { ...this.pos });
     this.refreshPlayerLook();
+  }
+
+  private get hasWeapon() {
+    return this.abilities.gun.owned || this.abilities.flamethrower.owned;
   }
 
   private puff(color: number, size = 18) {
@@ -507,13 +560,14 @@ export class GameScene extends Phaser.Scene {
     this.refreshPlayerLook();
   }
 
-  /** Gun outside the boss fight: stuns every guard in the same room. */
-  private stunRoom() {
-    const s = this.abilities.gun;
+  /** Gun or flamethrower outside a boss fight: stuns every guard in the same room. */
+  private stunRoom(weapon: Weapon) {
+    const s = this.abilities[weapon];
     s.cooldown = ABILITY_COOLDOWN;
     sfx.shoot();
     sfx.stun();
-    this.puff(0xfff0a0, 30);
+    this.puff(weapon === 'gun' ? 0xfff0a0 : 0xff8a30, 30);
+    if (weapon === 'flamethrower') this.flameBurst(this.pos.x + (this.player.flipX ? -60 : 60), this.pos.y);
     this.cameras.main.shake(120, 0.004);
     const room = this.gm.roomAt(tileOf(this.pos.x), tileOf(this.pos.y));
     for (const g of this.guards) {
@@ -534,8 +588,14 @@ export class GameScene extends Phaser.Scene {
     return this.abilities.shapeshift.active > 0;
   }
 
+  private get energized() {
+    return this.abilities.energy.active > 0;
+  }
+
   private refreshPlayerLook() {
     this.player.setTexture(this.disguised ? GUARD_SPRITE[this.level] : SKIN_SPRITE[this.skin]);
+    if (this.energized) this.player.setTint(0xfff080);
+    else this.player.clearTint();
     this.player.setAlpha(this.invisible ? 0.3 : 1);
     this.playerShadow.setAlpha(this.invisible ? 0.3 : 1);
   }
@@ -587,7 +647,10 @@ export class GameScene extends Phaser.Scene {
       loot: this.loot,
       room: this.room,
       abilities: this.abilities,
-      boss: this.bossActive && this.boss ? { hp: this.boss.hp, max: BOSS_HP, playerHp: this.playerHp, playerMax: PLAYER_HP } : null,
+      boss:
+        this.bossActive && this.boss
+          ? { name: BOSSES[this.boss.kind].name, hp: this.boss.hp, max: BOSSES[this.boss.kind].hp, playerHp: this.playerHp, playerMax: PLAYER_HP }
+          : null,
     };
     bus.emit('hud', state);
   }
@@ -636,7 +699,14 @@ export class GameScene extends Phaser.Scene {
         this.retargetIn = 0.3;
         this.walkTo(item.x, item.y);
       }
-      moving = this.moveAlong(this.pos, this.path, PLAYER_SPEED, dt);
+      moving = this.moveAlong(this.pos, this.path, PLAYER_SPEED * (this.energized ? ENERGY_SPEED : 1), dt);
+    }
+
+    const ia = this.targetInteract;
+    if (ia && Math.hypot(center(ia.approach.x) - this.pos.x, center(ia.approach.y) - this.pos.y) < 20) {
+      this.targetInteract = null;
+      this.interact(ia);
+      before.x = this.pos.x;
     }
 
     const dx = this.pos.x - before.x;
@@ -647,7 +717,10 @@ export class GameScene extends Phaser.Scene {
     this.playerShadow.setPosition(this.pos.x, this.pos.y + 12).setDepth(this.pos.y - 1);
     this.playerMarker.setPosition(this.pos.x, this.pos.y);
 
+    const prevRoom = this.room;
     this.room = this.gm.roomAt(tileOf(this.pos.x), tileOf(this.pos.y));
+    if (this.world === 'w3' && this.room === this.gm.sleeperRoom && prevRoom !== this.room && !this.sleeperWoken)
+      bus.emit('toast', 'vivaanSleeps');
 
     const atExit = this.inExit(this.pos.x, this.pos.y);
     if (!atExit) this.armed = true;
@@ -657,6 +730,32 @@ export class GameScene extends Phaser.Scene {
   private inExit(x: number, y: number) {
     const ez = this.gm.exitZone;
     return tileOf(x) >= ez.x0 && tileOf(x) <= ez.x1 && tileOf(y) >= ez.y0 && tileOf(y) <= ez.y1;
+  }
+
+  /** The red cars and the village doors. */
+  private interact(ia: Interactable) {
+    if (ia.kind === 'toVillage' || ia.kind === 'toHouse') {
+      if (this.bossActive) return void bus.emit('toast', 'cantFlee');
+      const d = ia.dest!;
+      this.pos = { x: center(d.x), y: center(d.y) };
+      this.path = [];
+      sfx.ability();
+      this.cameras.main.fadeIn(450, 0, 0, 0);
+      for (const g of this.guards) if (g.state === 'chase') this.startSearch(g, g.lastKnown);
+      bus.emit('toast', ia.kind);
+      return;
+    }
+    if (ia.kind === 'greenHouse') {
+      sfx.knock();
+      bus.emit('admin-open');
+      return;
+    }
+    // The blue house: knock, knock.
+    sfx.knock();
+    if (this.bossActive) return;
+    if (this.snuteBeaten || this.boss?.kind === 'snute') return void bus.emit('toast', 'snuteDone');
+    if (!this.hasWeapon) return void bus.emit('toast', 'snuteNoWeapon');
+    this.time.delayedCall(350, () => !this.ended && !this.bossActive && this.startBossFight('snute'));
   }
 
   private steal(item: Item) {
@@ -678,7 +777,7 @@ export class GameScene extends Phaser.Scene {
     this.stolen[item.type] = (this.stolen[item.type] ?? 0) + 1;
     const value = price(this.level, item.type) * this.mult;
     this.loot += value;
-    const big = this.world === 'w2' ? value >= 500_000_000 : value >= price(this.level, 'krone') * this.mult;
+    const big = value >= { w1: price(this.level, 'krone') * this.mult, w2: 500_000_000, w3: 500_000_000_000 }[this.world];
     if (item.type === 'snute') sfx.bark();
     sfx.steal(big);
     const txt = this.add
@@ -726,7 +825,8 @@ export class GameScene extends Phaser.Scene {
   }
 
   private updateSleeper(dt: number) {
-    if (this.boss) return; // Markus is already up
+    // Markus is already up; Vivaan only wakes to the flamethrower.
+    if (this.sleeperWoken || this.world === 'w3') return;
     if (this.awakeLeft > 0) {
       this.awakeLeft -= dt;
       if (this.awakeLeft <= 0) {
@@ -741,7 +841,7 @@ export class GameScene extends Phaser.Scene {
     else this.noise = Math.max(0, this.noise - dt * 0.5);
     if (this.noise >= 2.5) {
       if (this.world === 'w1') this.wakePresident();
-      else this.startBossFight();
+      else this.startBossFight('markus');
     }
   }
 
@@ -758,45 +858,58 @@ export class GameScene extends Phaser.Scene {
     }
   }
 
-  // ------------------------------------------------------------ boss fight (World 2)
+  // ------------------------------------------------------------ boss fights
 
-  private startBossFight() {
-    this.noise = 0;
-    this.sleeper.setTexture(this.sleepTexture(true));
-    this.zzz.setVisible(false);
+  private startBossFight(kind: BossKind) {
+    const st = BOSSES[kind];
     sfx.alarm();
     this.cameras.main.flash(300, 200, 30, 30);
-    if (!this.abilities.gun.owned) {
-      bus.emit('toast', 'markusCaught');
-      return this.endRun('caught');
+    let bx: number;
+    let by: number;
+    if (kind === 'snute') {
+      // The angry Snute bursts out of the blue house.
+      const door = this.gm.interactables.find((i) => i.kind === 'blueHouse')!.approach;
+      bx = center(door.x + 4);
+      by = center(door.y);
+    } else {
+      this.sleeperWoken = true;
+      this.noise = 0;
+      this.sleeper.setTexture(this.sleepTexture(true));
+      this.zzz.setVisible(false);
+      if (!this.hasWeapon) {
+        bus.emit('toast', 'markusCaught');
+        return this.endRun('caught');
+      }
+      this.lockDoors();
+      // Guards that wandered into the bedroom get shown the door.
+      const door = this.gm.bossDoors[0];
+      for (const g of this.guards) {
+        if (this.gm.roomAt(tileOf(g.x), tileOf(g.y)) !== this.gm.sleeperRoom) continue;
+        g.x = center(door[0]);
+        g.y = center(door[1] + 2);
+        g.path = [];
+        g.state = 'patrol';
+      }
+      const bed = this.gm.sleeperBed;
+      bx = center(bed.x + 3);
+      by = center(bed.y + 1);
+      this.sleeper.setVisible(false);
     }
 
-    this.lockDoors();
-    // Guards that wandered into the bedroom get shown the door.
-    const door = this.gm.bossDoors[0];
-    for (const g of this.guards) {
-      if (this.gm.roomAt(tileOf(g.x), tileOf(g.y)) !== this.gm.sleeperRoom) continue;
-      g.x = center(door[0]);
-      g.y = center(door[1] + 2);
-      g.path = [];
-      g.state = 'patrol';
-    }
-
-    const bed = this.gm.sleeperBed;
-    const bx = center(bed.x + 3);
-    const by = center(bed.y + 1);
-    this.sleeper.setVisible(false);
-    const shadow = this.add.image(bx, by + 18, 'shadow').setScale(1.6);
-    const sprite = this.add.image(bx, by, 'markus').setOrigin(0.5, 0.7).setScale(1.7);
+    const shadow = this.add.image(bx, by + 18, 'shadow').setScale(st.scale - 0.1);
+    const sprite = this.add.image(bx, by, st.texture).setOrigin(0.5, 0.7).setScale(st.scale);
     this.mainOnly(shadow, sprite);
-    this.boss = { x: bx, y: by, hp: BOSS_HP, sprite, shadow, path: [], repathIn: 0, throwIn: 2, throwCount: 0, walkT: 0, defeated: false, grace: 1.2 };
+    this.boss = {
+      kind, x: bx, y: by, hp: st.hp, sprite, shadow, path: [], repathIn: 0, throwIn: 2, throwCount: 0, walkT: 0, defeated: false, grace: 1.2,
+    };
     sprite.setAlpha(0.5);
     this.tweens.add({ targets: sprite, alpha: 1, duration: 300, repeat: 3, yoyo: true });
+    if (kind === 'snute') sfx.bark();
     this.bossActive = true;
     this.targetItem = null;
     this.stealProgress = 0;
     this.cameras.main.shake(300, 0.008);
-    bus.emit('toast', 'bossStart');
+    bus.emit('toast', { markus: 'bossStart', vivaan: 'bossStartVivaan', snute: 'bossStartSnute' }[kind]);
     this.emitHud();
   }
 
@@ -818,20 +931,45 @@ export class GameScene extends Phaser.Scene {
     this.lockedDoors = [];
   }
 
-  private shoot() {
+  /** A short burst of fire towards a point. */
+  private flameBurst(tx: number, ty: number) {
+    for (let i = 0; i < 7; i++) {
+      const f = this.add.image(this.pos.x, this.pos.y - 8, 'flame').setDepth(100002).setScale(0.8 + rand() * 0.8);
+      this.mainOnly(f);
+      this.tweens.add({
+        targets: f,
+        x: tx + (rand() - 0.5) * 24,
+        y: ty - 10 + (rand() - 0.5) * 24,
+        scale: 1.8,
+        alpha: 0,
+        delay: i * 25,
+        duration: 260,
+        onComplete: () => f.destroy(),
+      });
+    }
+  }
+
+  /** Fires the given weapon, or the strongest one owned (tapping the boss). */
+  private shoot(weapon?: Weapon) {
     const b = this.boss;
     if (!b || !this.bossActive || b.defeated || this.shootCooldown > 0) return;
-    this.shootCooldown = GUN_COOLDOWN;
-    b.hp = Math.max(0, b.hp - GUN_DAMAGE);
+    const w: Weapon | null = weapon ?? (this.abilities.flamethrower.owned ? 'flamethrower' : this.abilities.gun.owned ? 'gun' : null);
+    if (!w || !this.abilities[w].owned) return;
+    const damage = w === 'flamethrower' ? FLAME_DAMAGE : GUN_DAMAGE;
+    this.shootCooldown = w === 'flamethrower' ? FLAME_COOLDOWN : GUN_COOLDOWN;
+    b.hp = Math.max(0, b.hp - damage);
     sfx.shoot();
-    const tracer = this.add.graphics().setDepth(100002);
-    tracer.lineStyle(3, 0xfff080, 1).lineBetween(this.pos.x, this.pos.y - 8, b.x, b.y - 12);
-    this.mainOnly(tracer);
-    this.tweens.add({ targets: tracer, alpha: 0, duration: 120, onComplete: () => tracer.destroy() });
-    b.sprite.setTintFill(0xffffff);
+    if (w === 'flamethrower') this.flameBurst(b.x, b.y);
+    else {
+      const tracer = this.add.graphics().setDepth(100002);
+      tracer.lineStyle(3, 0xfff080, 1).lineBetween(this.pos.x, this.pos.y - 8, b.x, b.y - 12);
+      this.mainOnly(tracer);
+      this.tweens.add({ targets: tracer, alpha: 0, duration: 120, onComplete: () => tracer.destroy() });
+    }
+    b.sprite.setTintFill(w === 'flamethrower' ? 0xffa040 : 0xffffff);
     this.time.delayedCall(70, () => b.sprite.active && !b.defeated && b.sprite.clearTint());
     const txt = this.add
-      .text(b.x + (rand() - 0.5) * 20, b.y - 40, `-${GUN_DAMAGE}`, { fontFamily: FONT, fontSize: '20px', color: '#ff5050', stroke: '#000', strokeThickness: 4 })
+      .text(b.x + (rand() - 0.5) * 20, b.y - 40, `-${damage}`, { fontFamily: FONT, fontSize: '20px', color: '#ff5050', stroke: '#000', strokeThickness: 4 })
       .setOrigin(0.5)
       .setDepth(100003);
     this.mainOnly(txt);
@@ -851,14 +989,14 @@ export class GameScene extends Phaser.Scene {
     this.tweens.add({ targets: ko, scale: 1.3, yoyo: true, repeat: 3, duration: 250 });
     this.projectiles.forEach((p) => p.sprite.destroy());
     this.projectiles = [];
-    this.unlockDoors();
-    // Drop the card on a free tile so it doesn't hide under another valuable.
+    if (b.kind !== 'snute') this.unlockDoors();
+    // Drop the prize on a free tile so it doesn't hide under another valuable.
     const occupied = new Uint8Array(this.gm.blocked);
     for (const it of this.items) occupied[tileOf(it.y) * W + tileOf(it.x)] = 1;
     const drop = nearestWalkable(occupied, tileOf(b.x), tileOf(b.y + TILE)) ?? { x: tileOf(b.x), y: tileOf(b.y) };
-    this.items.push(this.makeItem('bosscard', center(drop.x), center(drop.y)));
+    this.items.push(this.makeItem(BOSSES[b.kind].drop, center(drop.x), center(drop.y)));
     sfx.escape();
-    bus.emit('toast', 'bossDefeated');
+    bus.emit('toast', { markus: 'bossDefeated', vivaan: 'bossDefeatedVivaan', snute: 'bossDefeatedSnute' }[b.kind]);
   }
 
   private hurt(damage: number) {
@@ -867,10 +1005,10 @@ export class GameScene extends Phaser.Scene {
     this.playerHp = Math.max(0, this.playerHp - damage);
     sfx.hurt();
     this.player.setTintFill(0xff4040);
-    this.time.delayedCall(120, () => this.player.clearTint());
+    this.time.delayedCall(120, () => this.refreshPlayerLook());
     this.cameras.main.shake(120, 0.006);
     if (this.playerHp <= 0) {
-      bus.emit('toast', 'markusWon');
+      bus.emit('toast', 'bossWon', { name: BOSSES[this.boss!.kind].name });
       this.endRun('caught');
     }
     this.emitHud();
@@ -883,6 +1021,7 @@ export class GameScene extends Phaser.Scene {
       b.grace -= dt;
       return;
     }
+    const st = BOSSES[b.kind];
 
     const hunting = !this.invisible;
     b.repathIn -= dt;
@@ -896,25 +1035,28 @@ export class GameScene extends Phaser.Scene {
       }
     }
     const before = b.x;
-    const moving = hunting && this.moveAlong(b, b.path, 88, dt);
+    const moving = hunting && this.moveAlong(b, b.path, st.speed, dt);
     if (Math.abs(b.x - before) > 0.05) b.sprite.setFlipX(b.x < before);
     b.walkT += moving ? dt : 0;
     const bob = moving ? -Math.abs(Math.sin(b.walkT * 10)) * 4 : 0;
     b.sprite.setPosition(b.x, b.y + bob).setDepth(b.y);
     b.shadow.setPosition(b.x, b.y + 18).setDepth(b.y - 1);
 
-    if (hunting && Math.hypot(b.x - this.pos.x, b.y - this.pos.y) < 30) this.hurt(20);
+    if (hunting && Math.hypot(b.x - this.pos.x, b.y - this.pos.y) < 12 + 10 * st.scale) {
+      if (b.kind === 'snute') sfx.bark();
+      this.hurt(st.contactDamage);
+    }
     if (this.ended) return;
 
-    // Throw Gengar and Mimikyu cards.
+    // Markus throws Gengar and Mimikyu cards, Vivaan throws sushi.
     b.throwIn -= dt;
-    if (hunting && b.throwIn <= 0) {
-      b.throwIn = 1.3;
+    if (hunting && st.throwEvery > 0 && b.throwIn <= 0) {
+      b.throwIn = st.throwEvery;
       const a = Math.atan2(this.pos.y - (b.y - 10), this.pos.x - b.x);
-      const tex = b.throwCount++ % 2 ? 'proj_mimikyu' : 'proj_gengar';
+      const tex = st.projectiles[b.throwCount++ % st.projectiles.length];
       const sprite = this.add.image(b.x, b.y - 10, tex).setDepth(100000);
       this.mainOnly(sprite);
-      this.projectiles.push({ x: b.x, y: b.y - 10, vx: Math.cos(a) * 210, vy: Math.sin(a) * 210, life: 3, sprite });
+      this.projectiles.push({ x: b.x, y: b.y - 10, vx: Math.cos(a) * 210, vy: Math.sin(a) * 210, life: 3, sprite, damage: st.throwDamage });
     }
 
     for (const p of this.projectiles) {
@@ -927,7 +1069,7 @@ export class GameScene extends Phaser.Scene {
       const wall = tx < 0 || ty < 0 || tx >= W || ty >= H || this.gm.sightBlocked[ty * W + tx];
       if (!this.invisible && Math.hypot(p.x - this.pos.x, p.y - (this.pos.y - 6)) < 14) {
         p.life = 0;
-        this.hurt(12);
+        this.hurt(p.damage);
         if (this.ended) return;
       }
       if (wall) p.life = 0;
@@ -978,7 +1120,9 @@ export class GameScene extends Phaser.Scene {
       const ty = tileOf(g.y) + Math.round((rand() - 0.5) * 24);
       if (!gm.walkable(tx, ty)) continue;
       if (tx >= ez.x0 - 2 && tx <= ez.x1 + 2 && ty >= ez.y0 - 2) continue;
-      if (this.world === 'w2' && gm.roomAt(tx, ty) === gm.sleeperRoom) continue;
+      const room = gm.roomAt(tx, ty);
+      if (this.world === 'w2' && room === gm.sleeperRoom) continue;
+      if (room === 'village' || room === 'cabin') continue;
       const tiles = findPath(gm.blocked, tileOf(g.x), tileOf(g.y), tx, ty, 1500);
       if (!tiles || tiles.length < 3) continue;
       g.path = smoothPath(gm.blocked, g, tiles, RADIUS);
@@ -1107,7 +1251,7 @@ export class GameScene extends Phaser.Scene {
       o.fillStyle(0xe8c038, 1).fillRect(this.pos.x - w / 2, this.pos.y - 35, (w * this.stealProgress) / STEAL_SECONDS, 5);
     }
     // The sleeper's waking meter.
-    if (this.noise > 0 && this.awakeLeft <= 0 && !this.boss) {
+    if (this.noise > 0 && this.awakeLeft <= 0 && !this.sleeperWoken) {
       const w = 36;
       const sp = this.sleeperPos;
       o.fillStyle(0x000000, 0.7).fillRect(sp.x - w / 2 - 1, sp.y - 30, w + 2, 7);
@@ -1118,7 +1262,7 @@ export class GameScene extends Phaser.Scene {
     if (b && this.bossActive) {
       const w = 60;
       o.fillStyle(0x000000, 0.75).fillRect(b.x - w / 2 - 1, b.y - 58, w + 2, 8);
-      o.fillStyle(0xd02040, 1).fillRect(b.x - w / 2, b.y - 57, (w * b.hp) / BOSS_HP, 6);
+      o.fillStyle(0xd02040, 1).fillRect(b.x - w / 2, b.y - 57, (w * b.hp) / BOSSES[b.kind].hp, 6);
     }
     // Arrow pointing back to the getaway once you carry loot.
     if (this.loot > 0 && !this.inExit(this.pos.x, this.pos.y)) {
