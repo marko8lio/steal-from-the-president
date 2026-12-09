@@ -785,3 +785,148 @@ p {
 .admin .wallet {
   width: 100%;
 }
+
+/* ------------------------------------------------ Christmas: daily row, advent calendar, lottery */
+
+.diff-card.xmas {
+  width: 100%;
+  background: linear-gradient(#c02030, #1f6a2c);
+}
+
+.daily-row {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+
+.btn.daily {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 8px 4px;
+  font-size: 13px;
+  line-height: 1.15;
+}
+
+.btn.daily strong {
+  font-size: 18px;
+}
+
+.btn.daily.done {
+  opacity: 0.65;
+}
+
+.btn.daily.glow {
+  animation: glow 1.6s ease-in-out infinite;
+}
+
+@keyframes glow {
+  50% {
+    box-shadow: 0 0 0 3px var(--gold), 0 0 14px var(--gold);
+  }
+}
+
+.advent-grid {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 6px;
+  margin: 12px 0;
+}
+
+.door {
+  aspect-ratio: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--heading);
+  font-size: 18px;
+  color: var(--parchment);
+  background: linear-gradient(#a02030, #6a1018);
+  border: 2px solid var(--wood);
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.door.today {
+  background: linear-gradient(#e8c038, #b08a20);
+  color: var(--ink);
+  animation: glow 1.2s ease-in-out infinite;
+}
+
+.door.opened {
+  background: linear-gradient(#2e8a3a, #1f5a2e);
+}
+
+.door.missed {
+  opacity: 0.45;
+}
+
+.door-prize {
+  font-family: var(--body);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.lottery-odds {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+  margin: 12px 0;
+}
+
+.odd {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 6px 2px;
+  font-size: 12px;
+  border: 2px solid rgba(74, 46, 23, 0.35);
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.25);
+}
+
+.odd.owned {
+  border-color: #2e8a3a;
+}
+
+.odd .owned {
+  color: #2e8a3a;
+  font-weight: 700;
+}
+
+.lottery-win {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  margin: 10px 0;
+  padding: 10px;
+  border-radius: 8px;
+  background: radial-gradient(circle, rgba(232, 192, 56, 0.55), transparent 70%);
+  animation: pop 0.4s ease-out;
+}
+
+.lottery-win.elf {
+  background: radial-gradient(circle, rgba(46, 220, 90, 0.6), transparent 70%);
+}
+
+.win-sprite {
+  width: 96px;
+  height: 96px;
+  image-rendering: pixelated;
+}
+
+@keyframes pop {
+  from {
+    transform: scale(0.5);
+    opacity: 0;
+  }
+}
+
+.btn.big {
+  font-size: 20px;
+  padding: 12px 20px;
+  margin-bottom: 8px;
+}

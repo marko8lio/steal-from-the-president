@@ -12,7 +12,8 @@ export class TitleScene extends Phaser.Scene {
   create() {
     const villa = maps.w1;
     buildWorld(this, villa);
-    this.add.image((villa.sleeperBed.x + 1) * TILE, villa.sleeperBed.y * TILE + 16, 'king_sleep').setDepth(-4000);
+    const bed = villa.sleeperBed!;
+    this.add.image((bed.x + 1) * TILE, bed.y * TILE + 16, 'king_sleep').setDepth(-4000);
     const cam = this.cameras.main;
     cam.setBounds(0, 0, W * TILE, H * TILE);
     cam.setZoom(1.5);

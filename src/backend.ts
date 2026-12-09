@@ -7,9 +7,15 @@ import {
   SPAWN_COUNTS,
   price,
   worldOf,
+  ADVENT_MONEY,
+  ADVENT_TOKEN_CHANCE,
+  LOTTERY_ODDS,
+  XMAS_SKINS,
+  streakReward,
   type ItemType,
   type Level,
   type Purchase,
+  type XmasSkin,
 } from './config';
 
 export interface Player {
@@ -29,16 +35,51 @@ export interface Player {
   /** The angry Snute in the blue house can only be beaten once. */
   snuteBeaten: boolean;
   isAdmin: boolean;
+  /** Money handed out by the admin panel; the fortune leaderboard leaves it out. */
+  adminMoney: number;
+  hasSnowmanSkin: boolean;
+  hasPresentSkin: boolean;
+  hasSantaSkin: boolean;
+  hasElfSkin: boolean;
+  xmasTokens: number;
+  streak: number;
+  bestStreak: number;
+  /** Last day (YYYY-MM-DD, Norwegian time) the daily streak was claimed. */
+  lastStreakDate: string | null;
   bestEasy: number;
   bestHard: number;
   bestW2: number;
   bestW3: number;
 }
 
-export type BoardKind = 'money' | 'best_easy' | 'best_hard' | 'best_w2' | 'best_w3';
+export type BoardKind = 'money' | 'best_easy' | 'best_hard' | 'best_w2' | 'best_w3' | 'best_streak';
 
 /** What the admin panel can hand out. */
-export type AdminGrant = 'money' | 'unlock_all' | 'reset_snute';
+export type AdminGrant = 'money' | 'unlock_all' | 'reset_snute' | 'tokens';
+
+export interface StreakResult {
+  player: Player;
+  /** False if today's streak was already claimed. */
+  claimed: boolean;
+  reward: number;
+}
+
+export interface AdventResult {
+  player: Player;
+  day: number;
+  kind: 'money' | 'token';
+  amount: number;
+}
+
+export interface SpinResult {
+  player: Player;
+  skin: XmasSkin;
+}
+
+/** Today's date in Norway as YYYY-MM-DD (the streak and the advent calendar follow Norwegian days). */
+export function osloDate(d = new Date()): string {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Oslo', year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);
+}
 export interface BoardRow {
   nickname: string;
   value: number;
@@ -66,11 +107,16 @@ export interface Backend {
   /** The password is checked on the server; it is never in the client code. */
   adminLogin(password: string): Promise<Player>;
   adminGrant(kind: AdminGrant, amount?: number): Promise<Player>;
+  claimStreak(): Promise<StreakResult>;
+  openAdvent(): Promise<AdventResult>;
+  /** Days of the advent calendar this player has opened, with what they got. */
+  adventClaims(): Promise<{ day: number; kind: 'money' | 'token'; amount: number }[]>;
+  spin(): Promise<SpinResult>;
 }
 
 export class BackendError extends Error {
   constructor(
-    public code: 'nickname_taken' | 'nickname_invalid' | 'not_enough_money' | 'locked' | 'wrong_password' | 'too_many' | 'offline' | 'other',
+    public code: 'nickname_taken' | 'nickname_invalid' | 'not_enough_money' | 'locked' | 'wrong_password' | 'too_many' | 'offline' | 'already' | 'closed' | 'no_tokens' | 'other',
     message?: string,
   ) {
     super(message ?? code);
@@ -127,6 +173,15 @@ interface PlayerRow {
   has_vivaan_skin?: boolean;
   snute_beaten?: boolean;
   is_admin?: boolean;
+  admin_money?: number;
+  has_snowman_skin?: boolean;
+  has_present_skin?: boolean;
+  has_santa_skin?: boolean;
+  has_elf_skin?: boolean;
+  xmas_tokens?: number;
+  streak?: number;
+  best_streak?: number;
+  last_streak_date?: string | null;
   best_easy: number;
   best_hard: number;
   best_w2?: number;
@@ -149,6 +204,15 @@ const fromRow = (r: PlayerRow): Player => ({
   hasVivaanSkin: !!r.has_vivaan_skin,
   snuteBeaten: !!r.snute_beaten,
   isAdmin: !!r.is_admin,
+  adminMoney: Number(r.admin_money ?? 0),
+  hasSnowmanSkin: !!r.has_snowman_skin,
+  hasPresentSkin: !!r.has_present_skin,
+  hasSantaSkin: !!r.has_santa_skin,
+  hasElfSkin: !!r.has_elf_skin,
+  xmasTokens: Number(r.xmas_tokens ?? 0),
+  streak: Number(r.streak ?? 0),
+  bestStreak: Number(r.best_streak ?? 0),
+  lastStreakDate: r.last_streak_date ?? null,
   bestEasy: Number(r.best_easy),
   bestHard: Number(r.best_hard),
   bestW2: Number(r.best_w2 ?? 0),
@@ -157,7 +221,7 @@ const fromRow = (r: PlayerRow): Player => ({
 
 function toError(err: { message?: string } | null): BackendError {
   const msg = err?.message ?? '';
-  for (const code of ['nickname_taken', 'nickname_invalid', 'not_enough_money', 'locked', 'wrong_password', 'too_many'] as const)
+  for (const code of ['nickname_taken', 'nickname_invalid', 'not_enough_money', 'locked', 'wrong_password', 'too_many', 'already', 'closed', 'no_tokens'] as const)
     if (msg.includes(code)) return new BackendError(code);
   return new BackendError('other', msg);
 }
@@ -208,19 +272,41 @@ class SupabaseBackend implements Backend {
   }
 
   async leaderboard(kind: BoardKind) {
+    // Everyone counts, but the fortune board leaves out money from the admin panel.
+    const col = kind === 'money' ? 'fortune_clean' : kind;
     const { data, error } = await this.sb
       .from('players')
-      .select(`id, nickname, ${kind}`)
-      .gt(kind, 0)
-      .eq('is_admin', false)
-      .order(kind, { ascending: false })
+      .select(`id, nickname, ${col}`)
+      .gt(col, 0)
+      .order(col, { ascending: false })
       .limit(50);
     if (error) throw toError(error);
     return (data as unknown as Record<string, string | number>[]).map((r) => ({
       nickname: String(r.nickname),
-      value: Number(r[kind]),
+      value: Number(r[col]),
       me: r.id === this.uid,
     }));
+  }
+
+  async claimStreak() {
+    const res = await this.rpc<{ claimed: boolean; reward: number; player: PlayerRow }>('claim_streak', {});
+    return { claimed: res.claimed, reward: Number(res.reward), player: fromRow(res.player) };
+  }
+
+  async openAdvent() {
+    const res = await this.rpc<{ day: number; kind: 'money' | 'token'; amount: number; player: PlayerRow }>('open_advent', {});
+    return { day: res.day, kind: res.kind, amount: Number(res.amount), player: fromRow(res.player) };
+  }
+
+  async adventClaims() {
+    const { data, error } = await this.sb.from('advent_claims').select('day, kind, amount').eq('player_id', this.uid);
+    if (error) throw toError(error);
+    return (data as { day: number; kind: 'money' | 'token'; amount: number }[]).map((r) => ({ ...r, amount: Number(r.amount) }));
+  }
+
+  async spin() {
+    const res = await this.rpc<{ skin: XmasSkin; player: PlayerRow }>('spin_lottery', {});
+    return { skin: res.skin, player: fromRow(res.player) };
   }
 
   async adminLogin(password: string) {
@@ -237,6 +323,30 @@ class SupabaseBackend implements Backend {
 // ---------------------------------------------------------------- Offline fallback
 
 const LOCAL_KEY = 'sftp.localPlayer';
+const ADVENT_KEY = 'sftp.localAdvent';
+
+const SKIN_FIELD: Record<XmasSkin, 'hasSnowmanSkin' | 'hasPresentSkin' | 'hasSantaSkin' | 'hasElfSkin'> = {
+  snowman: 'hasSnowmanSkin',
+  present: 'hasPresentSkin',
+  santa: 'hasSantaSkin',
+  elf: 'hasElfSkin',
+};
+
+// Offline mode rolls locally; online the server rolls (same odds, see config.ts).
+function rollSkin(): XmasSkin {
+  let r = Math.random() * 100;
+  for (const s of XMAS_SKINS) {
+    r -= LOTTERY_ODDS[s];
+    if (r < 0) return s;
+  }
+  return 'snowman';
+}
+
+function rollAdvent(): { kind: 'money' | 'token'; amount: number } {
+  if (Math.random() < ADVENT_TOKEN_CHANCE) return { kind: 'token', amount: 1 };
+  const r = Math.random();
+  return { kind: 'money', amount: ADVENT_MONEY.find(([, chance]) => r < chance)![0] };
+}
 
 const NEW_PLAYER: Omit<Player, 'nickname'> = {
   money: 0,
@@ -253,6 +363,15 @@ const NEW_PLAYER: Omit<Player, 'nickname'> = {
   hasVivaanSkin: false,
   snuteBeaten: false,
   isAdmin: false,
+  adminMoney: 0,
+  hasSnowmanSkin: false,
+  hasPresentSkin: false,
+  hasSantaSkin: false,
+  hasElfSkin: false,
+  xmasTokens: 0,
+  streak: 0,
+  bestStreak: 0,
+  lastStreakDate: null,
   bestEasy: 0,
   bestHard: 0,
   bestW2: 0,
@@ -306,7 +425,7 @@ class LocalBackend implements Backend {
 
   async startRun(level: Level) {
     const p = this.player!;
-    if ((level === 'w2' && !p.world2Unlocked) || (level === 'w3' && !p.world3Unlocked)) throw new BackendError('locked');
+    if (((level === 'w2' || level === 'xmas') && !p.world2Unlocked) || (level === 'w3' && !p.world3Unlocked)) throw new BackendError('locked');
     if (p.money < ENTRY_FEE[level]) throw new BackendError('not_enough_money');
     p.money -= ENTRY_FEE[level];
     this.save();
@@ -322,7 +441,8 @@ class LocalBackend implements Backend {
       if (this.run.level === 'easy') p.bestEasy = Math.max(p.bestEasy, loot);
       else if (this.run.level === 'hard') p.bestHard = Math.max(p.bestHard, loot);
       else if (this.run.level === 'w2') p.bestW2 = Math.max(p.bestW2, loot);
-      else p.bestW3 = Math.max(p.bestW3, loot);
+      else if (this.run.level === 'w3') p.bestW3 = Math.max(p.bestW3, loot);
+      p.xmasTokens += Math.min(items.token ?? 0, SPAWN_COUNTS.xmas.token ?? 0);
       if (items.trophy) p.snuteBeaten = true;
     }
     this.run = null;
@@ -344,7 +464,14 @@ class LocalBackend implements Backend {
   async leaderboard(kind: BoardKind) {
     const p = this.player;
     if (!p) return [];
-    const value = { money: p.money, best_easy: p.bestEasy, best_hard: p.bestHard, best_w2: p.bestW2, best_w3: p.bestW3 }[kind];
+    const value = {
+      money: Math.max(0, p.money - p.adminMoney),
+      best_easy: p.bestEasy,
+      best_hard: p.bestHard,
+      best_w2: p.bestW2,
+      best_w3: p.bestW3,
+      best_streak: p.bestStreak,
+    }[kind];
     return value > 0 ? [{ nickname: p.nickname, value, me: true }] : [];
   }
 
@@ -355,6 +482,60 @@ class LocalBackend implements Backend {
 
   async adminGrant(): Promise<Player> {
     throw new BackendError('offline');
+  }
+
+  private advent: Record<number, { kind: 'money' | 'token'; amount: number }> = (() => {
+    try {
+      return JSON.parse(localStorage.getItem(ADVENT_KEY) ?? '{}');
+    } catch {
+      return {};
+    }
+  })();
+
+  async claimStreak() {
+    const p = this.player!;
+    const today = osloDate();
+    if (p.lastStreakDate === today) return { player: { ...p }, claimed: false, reward: 0 };
+    const yesterday = osloDate(new Date(Date.now() - 86_400_000));
+    p.streak = p.lastStreakDate === yesterday ? p.streak + 1 : 1;
+    p.bestStreak = Math.max(p.bestStreak, p.streak);
+    p.lastStreakDate = today;
+    const reward = streakReward(p.streak);
+    p.money += reward;
+    this.save();
+    return { player: { ...p }, claimed: true, reward };
+  }
+
+  async openAdvent() {
+    const p = this.player!;
+    const [, month, day] = osloDate().split('-').map(Number);
+    if (month !== 12 || day > 24) throw new BackendError('closed');
+    if (this.advent[day]) throw new BackendError('already');
+    const res = rollAdvent();
+    if (res.kind === 'token') p.xmasTokens += 1;
+    else p.money += res.amount;
+    this.advent[day] = res;
+    try {
+      localStorage.setItem(ADVENT_KEY, JSON.stringify(this.advent));
+    } catch {
+      /* ignore */
+    }
+    this.save();
+    return { player: { ...p }, day, ...res };
+  }
+
+  async adventClaims() {
+    return Object.entries(this.advent).map(([day, r]) => ({ day: Number(day), ...r }));
+  }
+
+  async spin() {
+    const p = this.player!;
+    if (p.xmasTokens < 1) throw new BackendError('no_tokens');
+    p.xmasTokens -= 1;
+    const skin = rollSkin();
+    p[SKIN_FIELD[skin]] = true;
+    this.save();
+    return { player: { ...p }, skin };
   }
 }
 

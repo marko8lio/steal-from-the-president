@@ -1,5 +1,16 @@
 import type Phaser from 'phaser';
-import { backend, BackendError, lootValue, owns, shopWorld, type AdminGrant, type BoardKind, type ItemCounts, type Player } from './backend';
+import {
+  backend,
+  BackendError,
+  lootValue,
+  osloDate,
+  owns,
+  shopWorld,
+  type AdminGrant,
+  type BoardKind,
+  type ItemCounts,
+  type Player,
+} from './backend';
 import { t, lang, setLang, onLangChange, type Key } from './i18n';
 import { money, clock } from './format';
 import { sfx, toggleMute, isMuted, unlockAudio } from './audio';
@@ -13,6 +24,10 @@ import {
   FLAME_DAMAGE,
   GUN_DAMAGE,
   ITEMS,
+  LOTTERY_ODDS,
+  MEMORY_DURATION,
+  XMAS_SKINS,
+  streakReward,
   SHOP_PRICES,
   SKIN_SPRITE,
   SPECIAL_ITEMS,
@@ -23,6 +38,7 @@ import {
   type Level,
   type Purchase,
   type Skin,
+  type XmasSkin,
 } from './config';
 import type { EndReason, GameStart, HudState } from './scenes/GameScene';
 
@@ -40,20 +56,29 @@ function h(tag: string, props: Record<string, unknown> = {}, ...children: Child[
   return el;
 }
 
-const ABILITIES: Ability[] = ['invisibility', 'shapeshift', 'gun', 'flamethrower', 'energy'];
-const ABILITY_ICON: Record<Ability, string> = { invisibility: '👻', shapeshift: '🎭', gun: '🔫', flamethrower: '🔥', energy: '⚡' };
-const ABILITY_KEY: Record<Ability, string> = { invisibility: 'Q', shapeshift: 'E', gun: 'R', flamethrower: 'F', energy: 'C' };
+const ABILITIES: Ability[] = ['invisibility', 'shapeshift', 'gun', 'flamethrower', 'energy', 'memory'];
+const ABILITY_ICON: Record<Ability, string> = { invisibility: '👻', shapeshift: '🎭', gun: '🔫', flamethrower: '🔥', energy: '⚡', memory: '💭' };
+const ABILITY_KEY: Record<Ability, string> = { invisibility: 'Q', shapeshift: 'E', gun: 'R', flamethrower: 'F', energy: 'C', memory: 'V' };
 const SHOP_ICON: Partial<Record<Purchase, string>> = { double: '💰', ...ABILITY_ICON };
-const SKINS: Skin[] = ['thief', 'silas', 'markus', 'vivaan'];
+const SKINS: Skin[] = ['thief', 'silas', 'markus', 'vivaan', 'snowman', 'present', 'santa', 'elf'];
 const SKIN_KEY = 'sftp.skin';
 const SKIN_ITEM: Partial<Record<Purchase, Skin>> = { silas_skin: 'silas', markus_skin: 'markus', vivaan_skin: 'vivaan' };
 
 const ownsSkin = (p: Player, s: Skin) =>
-  ({ thief: true, silas: p.hasSilasSkin, markus: p.hasMarkusSkin, vivaan: p.hasVivaanSkin })[s];
+  ({
+    thief: true,
+    silas: p.hasSilasSkin,
+    markus: p.hasMarkusSkin,
+    vivaan: p.hasVivaanSkin,
+    snowman: p.hasSnowmanSkin,
+    present: p.hasPresentSkin,
+    santa: p.hasSantaSkin,
+    elf: p.hasElfSkin,
+  })[s];
 
-/** Cheapest to most expensive valuable lying around in a level (boss drops and Snute left out). */
+/** Cheapest to most expensive valuable lying around in a level (boss drops, Snute and tokens left out). */
 function valueRange(l: Level) {
-  const items = ITEMS[worldOf(l)].filter((i) => !SPECIAL_ITEMS.includes(i)).map((i) => price(l, i));
+  const items = ITEMS[worldOf(l)].filter((i) => !SPECIAL_ITEMS.includes(i) && price(l, i) > 0).map((i) => price(l, i));
   return `${money(Math.min(...items))} – ${money(Math.max(...items))}`;
 }
 
@@ -241,10 +266,10 @@ export class UI {
             class: `diff-card ${l}${canPay ? '' : ' locked'}`,
             onclick: () => (canPay ? this.startRun(l) : (sfx.deny(), this.toast(t('notEnough')))),
           },
-          h('span', { class: 'diff-name' }, l === 'w2' || l === 'w3' ? t(`${l}Name`) : t(l)),
+          h('span', { class: 'diff-name' }, l === 'w2' || l === 'w3' ? t(`${l}Name`) : l === 'xmas' ? `🎄 ${t('xmas')}` : t(l)),
           h('span', { class: 'diff-fee' }, fee ? t('costs', { x: money(fee) }) : t('free')),
           h('span', { class: 'diff-guards' }, guards),
-          h('span', { class: 'diff-range' }, valueRange(l)),
+          h('span', { class: 'diff-range' }, l === 'xmas' ? `${valueRange(l)} + 🎟️` : valueRange(l)),
         );
       };
       const worldCard = (l: 'w2' | 'w3', unlocked: boolean) => {
@@ -261,6 +286,7 @@ export class UI {
             );
       };
       const ownedSkins = SKINS.filter((s) => ownsSkin(p, s));
+      const streakToday = p.lastStreakDate === osloDate();
       return [
         this.langButtons(),
         h(
@@ -284,6 +310,20 @@ export class UI {
                 ),
               ),
             ),
+          this.currentSkin() === 'elf' && h('p', { class: 'hint' }, t('elfPower', { m: MEMORY_DURATION, c: ABILITY_COOLDOWN })),
+          h('h2', { class: 'world-title' }, t('daily')),
+          h(
+            'div',
+            { class: 'daily-row' },
+            h(
+              'button',
+              { class: `btn daily${streakToday ? ' done' : ' glow'}`, onclick: () => this.claimStreak() },
+              h('strong', {}, `🔥 ${p.streak}`),
+              h('span', {}, streakToday ? t('streakDone') : `${t('streakClaim')} +${money(streakReward(p.lastStreakDate === osloDate(new Date(Date.now() - 86_400_000)) ? p.streak + 1 : 1))}`),
+            ),
+            h('button', { class: 'btn daily', onclick: () => this.showAdvent() }, h('strong', {}, '📅'), h('span', {}, t('advent'))),
+            h('button', { class: 'btn daily', onclick: () => this.showLottery() }, h('strong', {}, `🎟️ ${p.xmasTokens}`), h('span', {}, t('lottery'))),
+          ),
           h('h2', { class: 'world-title' }, t('world1')),
           h('div', { class: 'diff-row' }, levelCard('easy'), levelCard('hard')),
           h('h2', { class: 'world-title' }, t('world2')),
@@ -292,6 +332,17 @@ export class UI {
           h('h2', { class: 'world-title' }, t('world3')),
           worldCard('w3', p.world3Unlocked),
           p.world3Unlocked && h('p', { class: 'hint' }, t('w3Hint')),
+          h('h2', { class: 'world-title' }, t('xmasTitle')),
+          p.world2Unlocked
+            ? h('div', { class: 'diff-row single' }, levelCard('xmas'))
+            : h(
+                'button',
+                { class: 'diff-card xmas locked', onclick: () => (sfx.deny(), this.toast(t('xmasLocked'))) },
+                h('span', { class: 'diff-name' }, `🔒 ${t('xmas')}`),
+                h('span', { class: 'diff-fee' }, t('xmasLocked')),
+                h('span', { class: 'diff-guards' }, t('xmasGuards')),
+              ),
+          h('p', { class: 'hint' }, t('xmasHint')),
           h(
             'div',
             { class: 'btn-row' },
@@ -391,6 +442,7 @@ export class UI {
       ['best_hard', 'tabBestHard'],
       ['best_w2', 'tabBestW2'],
       ['best_w3', 'tabBestW3'],
+      ['best_streak', 'tabStreak'],
     ];
     this.show(() => [
       this.langButtons(),
@@ -420,7 +472,7 @@ export class UI {
                       { class: r.me ? 'me' : '' },
                       h('span', { class: 'rank' }, i < 3 ? ['🥇', '🥈', '🥉'][i] : `${i + 1}.`),
                       h('span', { class: 'name' }, r.nickname, r.me ? ` (${t('you')})` : ''),
-                      h('span', { class: 'value' }, money(r.value)),
+                      h('span', { class: 'value' }, kind === 'best_streak' ? `🔥 ${r.value === 1 ? t('day1') : t('days', { n: r.value })}` : money(r.value)),
                     ),
                   )),
         ),
@@ -466,6 +518,8 @@ export class UI {
           gun: player.hasGun,
           flamethrower: player.hasFlamethrower,
           energy: player.hasEnergy,
+          // The Elf's power only works while wearing the Elf skin.
+          memory: player.hasElfSkin && this.currentSkin() === 'elf',
         },
         skin: this.currentSkin(),
         double: player.hasDouble,
@@ -490,7 +544,7 @@ export class UI {
     const escaped = reason === 'escaped';
     const double = this.player!.hasDouble;
     const loot = escaped ? lootValue(level, items, double) : 0;
-    const prevBest = { easy: this.player!.bestEasy, hard: this.player!.bestHard, w2: this.player!.bestW2, w3: this.player!.bestW3 }[level];
+    const prevBest = { easy: this.player!.bestEasy, hard: this.player!.bestHard, w2: this.player!.bestW2, w3: this.player!.bestW3, xmas: Infinity }[level];
     this.adminEl.classList.add('hidden');
     let saveFailed = false;
     if (this.runId) {
@@ -515,7 +569,7 @@ export class UI {
             {},
             this.texIcon(`item_${ty}`),
             h('span', { class: 'name' }, `${items[ty]} × ${t(`item_${ty}` as Key)}`),
-            h('span', { class: 'value' }, money((items[ty] ?? 0) * price(level, ty) * mult)),
+            h('span', { class: 'value' }, ty === 'token' ? `🎟️ ${items[ty]}` : money((items[ty] ?? 0) * price(level, ty) * mult)),
           ),
         );
       return [
@@ -567,7 +621,7 @@ export class UI {
     this.abilityButtons = {};
     const p = this.player!;
     for (const a of ABILITIES) {
-      if (!owns(p, a)) continue;
+      if (a === 'memory' ? !(p.hasElfSkin && this.currentSkin() === 'elf') : !owns(p, a)) continue;
       const cd = h('span', { class: 'cd' });
       const btn = h(
         'button',
@@ -588,7 +642,7 @@ export class UI {
   private updateHud(s: HudState) {
     this.hudTime.textContent = `⏳ ${clock(s.time)}`;
     this.hudTime.classList.toggle('danger', s.time <= 30);
-    this.hudLoot.textContent = `💰 ${money(s.loot)}`;
+    this.hudLoot.textContent = `💰 ${money(s.loot)}${s.tokens ? ` · 🎟️ ${s.tokens}` : ''}`;
     this.hudRoom.textContent = t(`room_${s.room}` as Key);
 
     this.bossBar.classList.toggle('hidden', !s.boss);
@@ -620,6 +674,157 @@ export class UI {
         el.cd.style.setProperty('--p', '0');
       }
     }
+  }
+
+  // ------------------------------------------------------------ daily: streak, advent calendar, lottery
+
+  private async claimStreak() {
+    if (this.busy) return;
+    if (this.player!.lastStreakDate === osloDate()) {
+      sfx.deny();
+      return this.toast(t('streakDone'));
+    }
+    this.busy = true;
+    try {
+      const res = await backend.claimStreak();
+      this.player = res.player;
+      if (res.claimed) {
+        sfx.buy();
+        this.toast(t('streakGot', { n: res.player.streak, x: money(res.reward) }));
+      } else this.toast(t('streakDone'));
+      this.render();
+    } catch (err) {
+      console.error(err);
+      sfx.deny();
+      this.toast(t('error'));
+    } finally {
+      this.busy = false;
+    }
+  }
+
+  private showAdvent() {
+    let claims: Awaited<ReturnType<typeof backend.adventClaims>> | null = null;
+    let opening = false;
+    const [, month, today] = osloDate().split('-').map(Number);
+    const open = month === 12 && today <= 24;
+    const openToday = async () => {
+      if (this.busy || opening) return;
+      opening = true;
+      this.busy = true;
+      try {
+        const res = await backend.openAdvent();
+        this.player = res.player;
+        claims = [...(claims ?? []), { day: res.day, kind: res.kind, amount: res.amount }];
+        sfx.buy();
+        this.toast(t('adventGot', { d: res.day, x: res.kind === 'token' ? `1 🎟️ ${t('item_token')}` : money(res.amount) }));
+      } catch (err) {
+        sfx.deny();
+        const code = err instanceof BackendError ? err.code : 'other';
+        this.toast(code === 'already' ? t('adventAlready') : code === 'closed' ? t('adventClosed') : t('error'));
+      } finally {
+        this.busy = false;
+        opening = false;
+        this.render();
+      }
+    };
+    this.show(() => {
+      const doors = Array.from({ length: 24 }, (_, i) => {
+        const day = i + 1;
+        const claim = claims?.find((c) => c.day === day);
+        const isToday = open && day === today;
+        const cls = claim ? 'door opened' : isToday ? 'door today' : day < today && open ? 'door missed' : 'door';
+        return h(
+          'button',
+          { class: cls, onclick: () => (isToday && !claim ? openToday() : sfx.deny()) },
+          claim ? h('span', { class: 'door-prize' }, claim.kind === 'token' ? '🎟️' : money(claim.amount)) : h('span', { class: 'door-num' }, String(day)),
+        );
+      });
+      return [
+        this.langButtons(),
+        h(
+          'div',
+          { class: 'panel advent' },
+          h('h1', {}, `📅 ${t('advent')}`),
+          h('p', { class: 'hint' }, open ? t('adventDesc') : t('adventClosed')),
+          this.wallet(t('wallet')),
+          h('div', { class: 'advent-grid' }, ...doors),
+          h('button', { class: 'btn', onclick: () => this.showMenu() }, `← ${t('back')}`),
+        ),
+      ];
+    });
+    backend
+      .adventClaims()
+      .then((c) => (claims = c))
+      .catch((e) => {
+        console.error(e);
+        claims = [];
+      })
+      .finally(() => this.render());
+  }
+
+  private showLottery(won?: { skin: XmasSkin; had: boolean }) {
+    const spin = async () => {
+      if (this.busy) return;
+      const p = this.player!;
+      if (p.xmasTokens < 1) {
+        sfx.deny();
+        return this.toast(t('noTokens'));
+      }
+      this.busy = true;
+      try {
+        const res = await backend.spin();
+        this.player = res.player;
+        sfx.buy();
+        // A new skin is put on right away.
+        const isNew = !ownsSkin(p, res.skin);
+        if (isNew) this.setSkin(res.skin);
+        this.showLottery({ skin: res.skin, had: !isNew });
+      } catch (err) {
+        sfx.deny();
+        const code = err instanceof BackendError ? err.code : 'other';
+        this.toast(code === 'no_tokens' ? t('noTokens') : t('error'));
+      } finally {
+        this.busy = false;
+      }
+    };
+    this.show(() => {
+      const p = this.player!;
+      return [
+        this.langButtons(),
+        h(
+          'div',
+          { class: 'panel lottery' },
+          h('h1', {}, `🎟️ ${t('lottery')}`),
+          h('p', { class: 'hint' }, t('lotteryDesc')),
+          h('div', { class: 'wallet' }, h('span', {}, t('tokens')), h('strong', {}, `🎟️ ${p.xmasTokens}`)),
+          won &&
+            h(
+              'div',
+              { class: `lottery-win ${won.skin}` },
+              this.texIcon(SKIN_SPRITE[won.skin], 'win-sprite'),
+              h('strong', {}, t('youWon', { x: t(`skin_${won.skin}`) })),
+              won.had ? h('span', { class: 'hint' }, t('alreadyHad')) : null,
+            ),
+          h(
+            'div',
+            { class: 'lottery-odds' },
+            ...XMAS_SKINS.map((s) =>
+              h(
+                'div',
+                { class: `odd${ownsSkin(p, s) ? ' owned' : ''}` },
+                this.texIcon(SKIN_SPRITE[s]),
+                h('strong', {}, t(`skin_${s}`)),
+                h('span', {}, t('chance', { p: String(LOTTERY_ODDS[s]).replace('.', lang === 'no' ? ',' : '.') })),
+                ownsSkin(p, s) && h('span', { class: 'owned' }, '✔'),
+              ),
+            ),
+          ),
+          h('p', { class: 'hint' }, t('elfPower', { m: MEMORY_DURATION, c: ABILITY_COOLDOWN })),
+          h('button', { class: 'btn primary big', onclick: spin }, t('spin')),
+          h('button', { class: 'btn', onclick: () => this.showMenu() }, `← ${t('back')}`),
+        ),
+      ];
+    });
   }
 
   // ------------------------------------------------------------ admin panel (the green house)
@@ -684,7 +889,12 @@ export class UI {
           { class: 'admin-grid' },
           ...[1e12, 1e13, 1e14, 1e15].map((n) => h('button', { class: 'btn small', onclick: () => grant('money', n) }, `+${money(n)}`)),
         ),
-        h('div', { class: 'btn-row' }, h('button', { class: 'btn primary', onclick: () => grant('unlock_all') }, `🔓 ${t('adminUnlockAll')}`)),
+        h(
+          'div',
+          { class: 'btn-row' },
+          h('button', { class: 'btn primary', onclick: () => grant('unlock_all') }, `🔓 ${t('adminUnlockAll')}`),
+          h('button', { class: 'btn', onclick: () => grant('tokens') }, `🎟️ ${t('adminTokens')}`),
+        ),
         p.snuteBeaten && h('button', { class: 'btn', onclick: () => grant('reset_snute') }, `🐕 ${t('adminResetSnute')}`),
         h('p', { class: 'hint' }, t('adminNote')),
       ];

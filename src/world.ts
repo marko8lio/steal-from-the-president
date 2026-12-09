@@ -1,14 +1,14 @@
 import Phaser from 'phaser';
-import { buildVilla, buildHouse, buildSilasHouse, W, H, type GameMap } from './map';
+import { buildVilla, buildHouse, buildSilasHouse, buildNorthPole, W, H, type GameMap } from './map';
 import { furnitureKey } from './art';
 import { TILE, type World } from './config';
 
-export const maps: Record<World, GameMap> = { w1: buildVilla(), w2: buildHouse(), w3: buildSilasHouse() };
+export const maps: Record<World, GameMap> = { w1: buildVilla(), w2: buildHouse(), w3: buildSilasHouse(), xmas: buildNorthPole() };
 
 /** Shared event bus between the Phaser scenes and the DOM UI. */
 export const bus = new Phaser.Events.EventEmitter();
 
-const FLAT = ['bed', 'tub', 'table', 'counter', 'lounger', 'sofa', 'modernbed', 'couch', 'coffeetable', 'kcounter', 'diningtable', 'trampoline', 'pcdesk'];
+const FLAT = ['hay', 'bed', 'tub', 'table', 'counter', 'lounger', 'sofa', 'modernbed', 'couch', 'coffeetable', 'kcounter', 'diningtable', 'trampoline', 'pcdesk'];
 
 /** Creates the tilemap and furniture for a world. Returns everything that was added. */
 export function buildWorld(scene: Phaser.Scene, gm: GameMap) {
@@ -20,7 +20,7 @@ export function buildWorld(scene: Phaser.Scene, gm: GameMap) {
 
   const furniture = gm.furniture.map((f) => {
     const img = scene.add.image(f.x * TILE, f.y * TILE, furnitureKey(f)).setOrigin(0, 0);
-    if (f.kind === 'tree') img.setPosition(f.x * TILE - 8, f.y * TILE - 20);
+    if (f.kind === 'tree' || f.kind === 'pine') img.setPosition(f.x * TILE - 8, f.y * TILE - 20);
     // Flat things sit under characters; tall things sort by their bottom edge.
     img.setDepth(FLAT.includes(f.kind) ? -5000 : (f.y + f.h) * TILE - 4);
     return img;

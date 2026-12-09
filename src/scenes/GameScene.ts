@@ -9,6 +9,7 @@ import {
   FLAME_COOLDOWN,
   FLAME_DAMAGE,
   GUARD_COUNT,
+  MEMORY_DURATION,
   GUARD_SPRITE,
   GUARD_STATS,
   GUN_COOLDOWN,
@@ -60,6 +61,8 @@ export interface HudState {
   time: number;
   loot: number;
   room: RoomId;
+  /** Christmas tokens carried this run. */
+  tokens: number;
   abilities: Record<Ability, AbilityState>;
   /** Set during the boss fight. */
   boss: { name: string; hp: number; max: number; playerHp: number; playerMax: number } | null;
@@ -69,7 +72,7 @@ export type EndReason = 'escaped' | 'caught' | 'time' | 'quit';
 
 const RADIUS = 9;
 const rand = Math.random;
-const ABILITIES: Ability[] = ['invisibility', 'shapeshift', 'gun', 'flamethrower', 'energy'];
+const ABILITIES: Ability[] = ['invisibility', 'shapeshift', 'gun', 'flamethrower', 'energy', 'memory'];
 type Weapon = 'gun' | 'flamethrower';
 
 /** Which rooms each valuable tends to spawn in. */
@@ -107,6 +110,13 @@ const ITEM_ROOMS: Record<World, Partial<Record<ItemType, Partial<Record<RoomId, 
     watch: { cabin: 1 },
     goldbar: { cabin: 1 },
   },
+  xmas: {
+    candycane: { workshop: 2, elfhouse: 2, hallway: 1, snowland: 1 },
+    gingerbread: { elfhouse: 3, workshop: 1, listroom: 1 },
+    gift: { workshop: 3, listroom: 1, barn: 1 },
+    goldgift: { listroom: 2, barn: 1 },
+    token: { workshop: 1, listroom: 1, barn: 1, elfhouse: 1, snowland: 1 },
+  },
 };
 
 const GUARD_ROOMS: Record<World, Partial<Record<RoomId, number>>> = {
@@ -115,6 +125,7 @@ const GUARD_ROOMS: Record<World, Partial<Record<RoomId, number>>> = {
   w2: { gaming: 3, tvroom: 3, kitchen: 3, living: 4, hallway: 4, bathroom: 1, outside: 3 },
   // Nobody can reach the village: only the red car goes there.
   w3: { bedroom1: 2, bedroom2: 3, tvroom: 3, kitchen: 3, dining: 3, living: 3, hallway: 4, bathroom: 1, outside: 3 },
+  xmas: { workshop: 4, listroom: 3, elfhouse: 3, hallway: 3, barn: 3, snowland: 4 },
 };
 
 interface Item {
@@ -148,6 +159,8 @@ interface Guard {
   moving: boolean;
   walkT: number;
   stunLeft: number;
+  /** Seconds left of the Elf's memory wipe: this guard can't see the thief. */
+  forgetLeft: number;
 }
 
 interface Boss {
@@ -358,6 +371,7 @@ export class GameScene extends Phaser.Scene {
 
   private spawnSleeper() {
     const bed = this.gm.sleeperBed;
+    if (!bed) return; // nobody sleeps at the North Pole
     this.sleeperPos = { x: (bed.x + 1) * TILE, y: bed.y * TILE + 16 };
     this.sleeper = this.add.image(this.sleeperPos.x, this.sleeperPos.y, this.sleepTexture(false)).setDepth(-4000);
     this.zzz = this.add
@@ -368,7 +382,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   private sleepTexture(awake: boolean) {
-    return `${{ w1: 'king', w2: 'markus', w3: 'vivaan' }[this.world]}_${awake ? 'awake' : 'sleep'}`;
+    return `${{ w1: 'king', w2: 'markus', w3: 'vivaan', xmas: 'king' }[this.world]}_${awake ? 'awake' : 'sleep'}`;
   }
 
   private spawnItems() {
@@ -394,7 +408,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   private isValuable(value: number) {
-    return value >= { w1: price(this.level, 'brus'), w2: 100_000_000, w3: 100_000_000_000 }[this.world];
+    return value >= { w1: price(this.level, 'brus'), w2: 100_000_000, w3: 100_000_000_000, xmas: 200_000_000 }[this.world];
   }
 
   private makeItem(type: ItemType, x: number, y: number): Item {
@@ -403,11 +417,11 @@ export class GameScene extends Phaser.Scene {
     this.tweens.add({ targets: sprite, y: y - 3, duration: 900 + rand() * 400, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
     let sparkle: Phaser.GameObjects.Image | undefined;
     const value = price(this.level, type);
-    if (this.isValuable(value)) {
+    if (this.isValuable(value) || type === 'token') {
       sparkle = this.add.image(x + 8, y - 8, 'sparkle').setDepth(-1998);
       this.tweens.add({ targets: sparkle, alpha: 0, scale: 0.4, angle: 90, duration: 700, yoyo: true, repeat: -1, delay: rand() * 700 });
     }
-    const marker = this.add.circle(x, y, this.isValuable(value) ? 26 : 16, 0xe8c038);
+    const marker = this.add.circle(x, y, this.isValuable(value) || type === 'token' ? 26 : 16, type === 'token' ? 0xff4060 : 0xe8c038);
     this.mainOnly(shadow, sprite, ...(sparkle ? [sparkle] : []));
     this.miniOnly(marker);
     return { type, x, y, sprite, shadow, sparkle, marker, wanderIn: 2 + rand() * 2 };
@@ -457,7 +471,7 @@ export class GameScene extends Phaser.Scene {
         x, y, sprite, shadow, icon, marker,
         state: 'patrol', path: [], facing, lookBase: facing,
         pauseLeft: rand() * 2, searchLeft: 0, repathIn: 0, lastKnown: { x, y },
-        moving: false, walkT: rand() * 10, stunLeft: 0,
+        moving: false, walkT: rand() * 10, stunLeft: 0, forgetLeft: 0,
       });
     }
   }
@@ -535,12 +549,29 @@ export class GameScene extends Phaser.Scene {
       return this.startBossFight('vivaan');
     }
     if (a === 'gun' || a === 'flamethrower') return this.stunRoom(a);
+    if (a === 'memory') this.wipeMemory();
     s.active = abilityDuration(a);
     sfx.ability();
-    this.puff({ invisibility: 0xa0d8ff, shapeshift: 0xc080ff, energy: 0xffe040 }[a]);
+    this.puff({ invisibility: 0xa0d8ff, shapeshift: 0xc080ff, energy: 0xffe040, memory: 0xf4f7fb }[a]);
     // Guards that were chasing lose track of you.
-    if (a !== 'energy') for (const g of this.guards) if (g.state === 'chase') this.startSearch(g, { ...this.pos });
+    if (a === 'invisibility' || a === 'shapeshift') for (const g of this.guards) if (g.state === 'chase') this.startSearch(g, { ...this.pos });
     this.refreshPlayerLook();
+  }
+
+  /** The Elf skin's power: everyone in this room forgets the thief for a while. */
+  private wipeMemory() {
+    const room = this.gm.roomAt(tileOf(this.pos.x), tileOf(this.pos.y));
+    for (const g of this.guards) {
+      if (this.gm.roomAt(tileOf(g.x), tileOf(g.y)) !== room) continue;
+      if (Math.hypot(g.x - this.pos.x, g.y - this.pos.y) > 25 * TILE) continue;
+      g.forgetLeft = MEMORY_DURATION;
+      g.state = 'patrol';
+      g.path = [];
+      g.icon.setText('💭');
+      const ring = this.add.circle(g.x, g.y - 10, 14, 0xf4f7fb, 0.7).setDepth(100001);
+      this.mainOnly(ring);
+      this.tweens.add({ targets: ring, scale: 2.2, alpha: 0, duration: 500, onComplete: () => ring.destroy() });
+    }
   }
 
   private get hasWeapon() {
@@ -646,6 +677,7 @@ export class GameScene extends Phaser.Scene {
       time: this.timeLeft,
       loot: this.loot,
       room: this.room,
+      tokens: this.stolen.token ?? 0,
       abilities: this.abilities,
       boss:
         this.bossActive && this.boss
@@ -777,11 +809,13 @@ export class GameScene extends Phaser.Scene {
     this.stolen[item.type] = (this.stolen[item.type] ?? 0) + 1;
     const value = price(this.level, item.type) * this.mult;
     this.loot += value;
-    const big = value >= { w1: price(this.level, 'krone') * this.mult, w2: 500_000_000, w3: 500_000_000_000 }[this.world];
+    const label = item.type === 'token' ? '+1 🎟️' : `+${money(value)}`;
+    const big =
+      item.type === 'token' || value >= { w1: price(this.level, 'krone') * this.mult, w2: 500_000_000, w3: 500_000_000_000, xmas: 1_000_000_000 }[this.world];
     if (item.type === 'snute') sfx.bark();
     sfx.steal(big);
     const txt = this.add
-      .text(item.x, item.y - 16, `+${money(value)}`, {
+      .text(item.x, item.y - 16, label, {
         fontFamily: FONT,
         fontSize: big ? '26px' : '18px',
         color: '#ffe066',
@@ -825,8 +859,8 @@ export class GameScene extends Phaser.Scene {
   }
 
   private updateSleeper(dt: number) {
-    // Markus is already up; Vivaan only wakes to the flamethrower.
-    if (this.sleeperWoken || this.world === 'w3') return;
+    // Markus is already up; Vivaan only wakes to the flamethrower; nobody sleeps at the North Pole.
+    if (this.sleeperWoken || this.world === 'w3' || !this.gm.sleeperBed) return;
     if (this.awakeLeft > 0) {
       this.awakeLeft -= dt;
       if (this.awakeLeft <= 0) {
@@ -890,7 +924,7 @@ export class GameScene extends Phaser.Scene {
         g.path = [];
         g.state = 'patrol';
       }
-      const bed = this.gm.sleeperBed;
+      const bed = this.gm.sleeperBed!;
       bx = center(bed.x + 3);
       by = center(bed.y + 1);
       this.sleeper.setVisible(false);
@@ -1081,7 +1115,7 @@ export class GameScene extends Phaser.Scene {
   // ------------------------------------------------------------ guards
 
   private canSee(g: Guard): boolean {
-    if (this.invisible || this.disguised) return false;
+    if (this.invisible || this.disguised || g.forgetLeft > 0) return false;
     const dx = this.pos.x - g.x;
     const dy = this.pos.y - g.y;
     const d = Math.hypot(dx, dy);
@@ -1154,6 +1188,10 @@ export class GameScene extends Phaser.Scene {
         continue;
       }
 
+      if (g.forgetLeft > 0) {
+        g.forgetLeft -= dt;
+        if (g.forgetLeft <= 0) g.icon.setText('');
+      }
       const sees = this.canSee(g);
       if (sees) {
         if (g.state !== 'chase') {
@@ -1218,7 +1256,7 @@ export class GameScene extends Phaser.Scene {
       g.icon.setPosition(g.x, g.y - 34);
       g.marker.setPosition(g.x, g.y);
 
-      if (!this.invisible && !this.disguised && Math.hypot(g.x - this.pos.x, g.y - this.pos.y) < 20) {
+      if (!this.invisible && !this.disguised && g.forgetLeft <= 0 && Math.hypot(g.x - this.pos.x, g.y - this.pos.y) < 20) {
         g.icon.setText(this.level === 'easy' ? 'VOFF!' : '!');
         return this.endRun('caught');
       }

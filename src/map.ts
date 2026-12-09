@@ -29,8 +29,12 @@ export enum T {
   GamingFloor = 19,
   Concrete = 20,
   ModernDoor = 21,
+  Snow = 22,
+  Hay = 23,
+  LogWall = 24,
+  Ice = 25,
 }
-export const TILE_COUNT = 22;
+export const TILE_COUNT = 26;
 
 export type RoomId =
   | 'bedroom'
@@ -50,7 +54,12 @@ export type RoomId =
   | 'bedroom2'
   | 'dining'
   | 'village'
-  | 'cabin';
+  | 'cabin'
+  | 'workshop'
+  | 'listroom'
+  | 'barn'
+  | 'elfhouse'
+  | 'snowland';
 
 interface Rect {
   x0: number;
@@ -101,7 +110,13 @@ export type FurnitureKind =
   | 'car'
   | 'house_blue'
   | 'house_green'
-  | 'well';
+  | 'well'
+  | 'pine'
+  | 'reindeer'
+  | 'hay'
+  | 'sleigh'
+  | 'xmastree'
+  | 'giftpile';
 
 export interface Furniture {
   kind: FurnitureKind;
@@ -139,8 +154,8 @@ interface MapDef {
   house: Rect;
   exitZone: Rect;
   playerStart: { x: number; y: number };
-  /** Top-left tile of the bed the sleeper (President / Markus) lies in. */
-  sleeperBed: { x: number; y: number };
+  /** Top-left tile of the bed the sleeper (President / Markus / Vivaan) lies in; nobody sleeps at the North Pole. */
+  sleeperBed: { x: number; y: number } | null;
   /** Room the sleeper is in, and the door tiles that lock during the boss fight. */
   sleeperRoom: RoomId;
   bossDoors: [number, number][];
@@ -149,6 +164,9 @@ interface MapDef {
   /** No trees in these areas. */
   treeFree: Rect[];
   interactables?: Interactable[];
+  /** Ground outside (grass by default, snow at the North Pole) and the tree that grows on it. */
+  ground?: [T, T];
+  tree?: 'tree' | 'pine';
   decorate: (tiles: T[][]) => void;
 }
 
@@ -412,6 +430,73 @@ const SILAS_HOUSE: MapDef = {
   },
 };
 
+// ---------------------------------------------------------------- Christmas mode: the North Pole
+
+const POLE_EXIT = { x0: 33, y0: 44, x1: 39, y1: 49 };
+
+const NORTH_POLE: MapDef = {
+  seed: 2412,
+  wall: T.LogWall,
+  ground: [T.Snow, T.Snow],
+  tree: 'pine',
+  rooms: [
+    { id: 'workshop', x0: 6, y0: 4, x1: 30, y1: 20, floor: T.Wood },
+    { id: 'listroom', x0: 30, y0: 4, x1: 44, y1: 20, floor: T.Carpet },
+    { id: 'elfhouse', x0: 44, y0: 4, x1: 64, y1: 20, floor: T.Parquet },
+    { id: 'hallway', x0: 6, y0: 20, x1: 64, y1: 24, floor: T.Wood },
+    { id: 'barn', x0: 6, y0: 28, x1: 26, y1: 42, floor: T.Hay },
+  ],
+  doors: [
+    [18, 20, T.Door], [19, 20, T.Door], // workshop - hall
+    [37, 20, T.Door], // list room - hall
+    [54, 20, T.Door], [55, 20, T.Door], // elves' house - hall
+    [30, 12, T.Door], [30, 13, T.Door], // workshop - list room
+    [44, 12, T.Door], // list room - elves' house
+    [35, 24, T.Door], [36, 24, T.Door], [37, 24, T.Door], // front door
+    [6, 22, T.Door], [64, 22, T.Door], // side doors
+    [16, 28, T.Door], [17, 28, T.Door], // barn
+    [26, 35, T.Door],
+  ],
+  furniture: [
+    // elf workshop
+    f('table', 9, 7, 3, 2), f('table', 15, 7, 3, 2), f('table', 21, 7, 3, 2),
+    f('table', 9, 13, 3, 2), f('table', 15, 13, 3, 2), f('table', 21, 13, 3, 2),
+    f('shelf', 27, 5, 2, 1), f('chest', 28, 18), f('giftpile', 25, 16, 2, 2), f('giftpile', 7, 17, 2, 2),
+    // Christmas list room
+    f('shelf', 32, 5, 3, 1), f('shelf', 38, 5, 3, 1), f('table', 33, 9, 2, 2), f('table', 39, 9, 2, 2), f('xmastree', 41, 15, 2, 2),
+    // elves' house
+    f('bed', 46, 6, 2, 3), f('bed', 50, 6, 2, 3), f('bed', 54, 6, 2, 3), f('fireplace', 59, 5, 3, 1),
+    f('table', 56, 13, 3, 2), f('barrel', 62, 18), f('chest', 46, 18),
+    // hallway
+    f('plant', 7, 21), f('plant', 63, 21),
+    // barn for the reindeer
+    f('reindeer', 8, 30, 2, 2), f('reindeer', 12, 30, 2, 2), f('reindeer', 8, 36, 2, 2), f('reindeer', 12, 36, 2, 2),
+    f('hay', 20, 30), f('hay', 22, 30), f('hay', 21, 31), f('hay', 20, 39), f('hay', 24, 40), f('barrel', 24, 29),
+    // snow land
+    f('sleigh', 40, 46, 3, 2), f('xmastree', 29, 27, 2, 2),
+  ],
+  house: { x0: 6, y0: 4, x1: 64, y1: 24 },
+  exitZone: POLE_EXIT,
+  playerStart: { x: 36, y: 47 },
+  sleeperBed: null,
+  sleeperRoom: 'elfhouse',
+  bossDoors: [],
+  outdoorRooms: [{ id: 'snowland', x0: 0, y0: 0, x1: W - 1, y1: H - 1 }],
+  treeFree: [
+    { x0: 30, y0: 41, x1: 44, y1: 50 },
+    { x0: 33, y0: 25, x1: 39, y1: 43 },
+    { x0: 14, y0: 25, x1: 19, y1: 27 },
+    { x0: 26, y0: 33, x1: 29, y1: 37 },
+    { x0: 1, y0: 20, x1: 6, y1: 24 },
+    { x0: 64, y0: 20, x1: 70, y1: 24 },
+  ],
+  decorate: (tiles) => {
+    fill(tiles, { x0: 35, y0: 25, x1: 37, y1: 49 }, T.Path);
+    fill(tiles, POLE_EXIT, T.Path);
+    fill(tiles, { x0: 46, y0: 30, x1: 60, y1: 40 }, T.Ice);
+  },
+};
+
 // ---------------------------------------------------------------- builder
 
 export interface GameMap {
@@ -426,7 +511,7 @@ export interface GameMap {
   walkable: (tx: number, ty: number) => boolean;
   exitZone: Rect;
   playerStart: { x: number; y: number };
-  sleeperBed: { x: number; y: number };
+  sleeperBed: { x: number; y: number } | null;
   sleeperRoom: RoomId;
   bossDoors: [number, number][];
   interactables: Interactable[];
@@ -441,7 +526,8 @@ function build(world: World, def: MapDef): GameMap {
     const row: T[] = [];
     for (let x = 0; x < W; x++) {
       const edge = x === 0 || y === 0 || x === W - 1 || y === H - 1;
-      row.push(edge ? T.Hedge : rng() < 0.08 ? T.Grass2 : T.Grass);
+      const [g1, g2] = def.ground ?? [T.Grass, T.Grass2];
+      row.push(edge ? T.Hedge : rng() < 0.08 ? g2 : g1);
     }
     tiles.push(row);
   }
@@ -461,7 +547,7 @@ function build(world: World, def: MapDef): GameMap {
   for (let y = 0; y < H; y++)
     for (let x = 0; x < W; x++) {
       const t = tiles[y][x];
-      const wall = t === T.Wall || t === T.ModernWall || t === T.Hedge;
+      const wall = t === T.Wall || t === T.ModernWall || t === T.Hedge || t === T.LogWall;
       if (wall || t === T.Water) blocked[y * W + x] = 1;
       if (wall) sightBlocked[y * W + x] = 1;
     }
@@ -470,9 +556,11 @@ function build(world: World, def: MapDef): GameMap {
   };
   furniture.forEach(markFurniture);
 
-  const isGrass = (x: number, y: number) => tiles[y]?.[x] === T.Grass || tiles[y]?.[x] === T.Grass2;
+  const [g1, g2] = def.ground ?? [T.Grass, T.Grass2];
+  const treeKind = def.tree ?? 'tree';
+  const isGrass = (x: number, y: number) => tiles[y]?.[x] === g1 || tiles[y]?.[x] === g2;
   // Scatter trees on the lawn, keeping a margin around buildings, paths and the getaway spot.
-  for (let i = 0; i < 400 && furniture.filter((fu) => fu.kind === 'tree').length < 55; i++) {
+  for (let i = 0; i < 400 && furniture.filter((fu) => fu.kind === treeKind).length < 55; i++) {
     const x = randInt(rng, 1, W - 2);
     const y = randInt(rng, 1, H - 2);
     let ok = true;
@@ -480,7 +568,7 @@ function build(world: World, def: MapDef): GameMap {
       for (let dx = -1; dx <= 1 && ok; dx++) if (!isGrass(x + dx, y + dy) || blocked[(y + dy) * W + x + dx]) ok = false;
     if (def.treeFree.some((r) => inRect(x, y, r))) ok = false;
     if (!ok) continue;
-    const tree = f('tree', x, y);
+    const tree = f(treeKind, x, y);
     furniture.push(tree);
     markFurniture(tree);
   }
@@ -527,3 +615,4 @@ function build(world: World, def: MapDef): GameMap {
 export const buildVilla = () => build('w1', VILLA);
 export const buildHouse = () => build('w2', HOUSE);
 export const buildSilasHouse = () => build('w3', SILAS_HOUSE);
+export const buildNorthPole = () => build('xmas', NORTH_POLE);

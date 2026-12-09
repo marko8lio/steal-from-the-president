@@ -220,6 +220,29 @@ const TILE_DRAW: Record<T, TileDraw> = {
     p.rect(0, 0, 16, 1, '#b8b4ac');
     p.rect(0, 15, 16, 1, '#b8b4ac');
   },
+  [T.Snow]: (p, rng) => {
+    noiseFill(['#eef2f8', '#e6ecf4', '#f4f7fb', '#e2e8f2'], p, rng);
+    for (let i = 0; i < 3; i++) p.pix(Math.floor(rng() * 16), Math.floor(rng() * 16), '#cdd8e8');
+  },
+  [T.Hay]: (p, rng) => {
+    noiseFill(['#c8a450', '#d4b060', '#bc9844', '#dcbc6c'], p, rng);
+    for (let i = 0; i < 6; i++) p.rect(Math.floor(rng() * 13), Math.floor(rng() * 16), 3, 1, '#a88838');
+  },
+  [T.LogWall]: (p, rng) => {
+    for (let row = 0; row < 4; row++) {
+      p.rect(0, row * 4, 16, 4, shade(rng, ['#7a4a26', '#6e4222', '#84522a']));
+      p.rect(0, row * 4, 16, 1, '#9a6434');
+      p.rect(0, row * 4 + 3, 16, 1, '#4a2a14');
+    }
+    p.rect(0, 0, 16, 2, '#f4f7fb'); // snow on top
+  },
+  [T.Ice]: (p, rng) => {
+    noiseFill(['#b8dcf0', '#c4e4f6', '#acd4ec'], p, rng);
+    for (let i = 0; i < 2; i++) {
+      const x = Math.floor(rng() * 10);
+      p.rect(x, 3 + i * 7, 5, 1, '#e8f6ff');
+    }
+  },
 };
 
 // ---------------------------------------------------------------- characters
@@ -404,6 +427,88 @@ const VIVAAN_HEAD = [
   '....kssmmssk....',
   '.....kkkkkk.....',
 ];
+
+// ---------------------------------------------------------------- Christmas skins and elves
+
+const SNOWMAN = [
+  '................',
+  '.....kkkkkk.....',
+  '.....khhhhk.....',
+  '....kkkkkkkk....',
+  '.....kwwwwk.....',
+  '....kwewwewk....',
+  '....kwwoowwk....',
+  '.....kwwwwk.....',
+  '....krrrrrrk....',
+  '...kwwwrrwwwk...',
+  '..kwwwwbwwwwwk..',
+  '..kwwwwwwwwwwk..',
+  '..kwwwwbwwwwwk..',
+  '...kwwwwwwwwk...',
+  '....kkkkkkkk....',
+  '................',
+];
+const SNOWMAN_PAL = { k: OUTLINE, h: '#2a2a30', w: '#f4f7fb', e: OUTLINE, o: '#f08a20', r: '#d02030', b: '#2a2a30' };
+
+const PRESENT = [
+  '................',
+  '.....kk..kk.....',
+  '....kyykkyyk....',
+  '.....kkyykk.....',
+  '..kkkkkyykkkkk..',
+  '..krrrryyrrrrk..',
+  '..krerryyrrerk..',
+  '..krrrryyrrrrk..',
+  '..kyyyyyyyyyyk..',
+  '..krrrryyrrrrk..',
+  '..krrrryyrrrrk..',
+  '..krrrryyrrrrk..',
+  '..kkkkkkkkkkkk..',
+  '....kfk..kfk....',
+  '....kkk..kkk....',
+  '................',
+];
+const PRESENT_PAL = { k: OUTLINE, y: '#f0d040', r: '#d02040', e: OUTLINE, f: '#2a2a30' };
+
+const SANTA = [
+  '...........kk...',
+  '.....kkkkkkwwk..',
+  '....krrrrrrk....',
+  '...kwwwwwwwwk...',
+  '...ksessssesk...',
+  '...kssssssssk...',
+  '...kwwwwwwwwk...',
+  '....kwwwwwwk....',
+  '..krrrwwwwrrrk..',
+  '.krrrrrrrrrrrrk.',
+  '.ksrbbbybbbbrsk.',
+  '..krrrrrrrrrrk..',
+  '..krrrrkkrrrrk..',
+  '...kbbk..kbbk...',
+  '...kkkk..kkkk...',
+  '................',
+];
+const SANTA_PAL = { k: OUTLINE, r: '#d02030', w: '#f4f4f4', s: '#f0c8a0', e: OUTLINE, b: '#1a1a1e', y: '#e8c038' };
+
+const ELF = [
+  '.......k........',
+  '......kgk.......',
+  '.....kgggk......',
+  '....kgggggk.....',
+  '...kWWWWWWWk....',
+  '..sksssssssks...',
+  '...ksesssesk....',
+  '...kssmmmssk....',
+  '....kkkkkkk.....',
+  '...kgggyggggk...',
+  '..ksgggyggggsk..',
+  '...kbbbybbbbk...',
+  '...kggggggggk...',
+  '...krrk..krrk...',
+  '...kggk..kggk...',
+  '...kkkk..kkkk...',
+];
+const ELF_PAL = { k: OUTLINE, g: '#2e8a3a', W: '#f4f4f4', s: '#f4d0b0', e: OUTLINE, m: '#c07060', y: '#e8c038', b: '#5a3a1e', r: '#d02030' };
 
 const PRO = [
   '......rr........',
@@ -707,6 +812,62 @@ const ITEM_DRAW: Record<ItemType, (p: Pen) => void> = {
       p.rect(x + 1, y + 1, 5, 3, '#e8c038');
       p.rect(x + 1, y + 1, 5, 1, '#fff0a0');
     }
+  },
+  candycane: (p) => {
+    p.rect(5, 2, 6, 2, OUTLINE);
+    p.rect(3, 3, 3, 3, OUTLINE);
+    p.rect(10, 3, 3, 3, OUTLINE);
+    p.rect(10, 5, 3, 10, OUTLINE);
+    p.rect(6, 3, 4, 1, '#f4f4f4');
+    p.rect(4, 4, 1, 1, '#d02030');
+    p.rect(11, 4, 1, 1, '#f4f4f4');
+    for (let y = 5; y < 14; y++) p.pix(11, y, y % 3 ? '#f4f4f4' : '#d02030');
+    p.pix(7, 3, '#d02030');
+  },
+  gingerbread: (p) => {
+    p.oval(8, 4, 3.5, 3.5, OUTLINE);
+    p.oval(8, 4, 2.5, 2.5, '#b06a30');
+    p.rect(4, 7, 8, 6, OUTLINE);
+    p.rect(2, 8, 12, 2, OUTLINE);
+    p.rect(5, 8, 6, 5, '#b06a30');
+    p.rect(3, 8, 10, 1, '#b06a30');
+    p.rect(4, 13, 3, 2, OUTLINE);
+    p.rect(9, 13, 3, 2, OUTLINE);
+    p.pix(7, 3, OUTLINE);
+    p.pix(9, 3, OUTLINE);
+    p.pix(8, 9, '#f4f4f4');
+    p.pix(8, 11, '#f4f4f4');
+  },
+  gift: (p) => {
+    p.rect(2, 5, 12, 10, OUTLINE);
+    p.rect(3, 6, 10, 8, '#3a6ad0');
+    p.rect(7, 6, 2, 8, '#f0d040');
+    p.rect(3, 9, 10, 2, '#f0d040');
+    p.rect(4, 2, 3, 3, OUTLINE);
+    p.rect(9, 2, 3, 3, OUTLINE);
+    p.pix(5, 3, '#f0d040');
+    p.pix(10, 3, '#f0d040');
+  },
+  goldgift: (p) => {
+    p.rect(2, 5, 12, 10, OUTLINE);
+    p.rect(3, 6, 10, 8, '#e8c038');
+    p.rect(3, 6, 10, 2, '#fff0a0');
+    p.rect(7, 6, 2, 8, '#d02040');
+    p.rect(3, 9, 10, 2, '#d02040');
+    p.rect(4, 2, 3, 3, OUTLINE);
+    p.rect(9, 2, 3, 3, OUTLINE);
+    p.pix(5, 3, '#d02040');
+    p.pix(10, 3, '#d02040');
+    p.pix(12, 4, '#ffffff');
+  },
+  token: (p) => {
+    p.oval(8, 8, 6.5, 6.5, OUTLINE);
+    p.oval(8, 8, 5.5, 5.5, '#d02030');
+    p.oval(8, 8, 4, 4, '#f4f4f4');
+    // a little star
+    p.rect(7, 5, 2, 6, '#2e8a3a');
+    p.rect(5, 7, 6, 2, '#2e8a3a');
+    p.pix(8, 8, '#e8c038');
   },
   trophy: (p) => {
     p.rect(3, 1, 10, 8, OUTLINE);
@@ -1027,6 +1188,71 @@ function drawFurniture(kind: FurnitureKind, p: Pen, w: number, h: number, rng: R
       }
       break;
     }
+    // -------------------------------------------- the North Pole (Christmas mode)
+    case 'pine':
+      // Drawn on a 24x24 canvas like 'tree'.
+      p.oval(12, 21, 7, 2.5, 'rgba(0,0,0,0.2)');
+      p.rect(10, 17, 4, 5, '#5a3a1e');
+      for (const [top, r] of [[12, 10], [7, 8], [2, 6]] as const) {
+        for (let i = 0; i < 6; i++) {
+          const half = Math.max(1, Math.round((r * (i + 1)) / 6));
+          p.rect(12 - half, top + i, half * 2, 1, i < 2 ? '#f4f7fb' : i === 5 ? '#184a24' : '#1f5a2e');
+        }
+      }
+      p.rect(11, 0, 2, 2, '#f4f7fb');
+      break;
+    case 'reindeer':
+      p.oval(W / 2 - 2, H / 2 + 4, 10, 6, OUTLINE);
+      p.oval(W / 2 - 2, H / 2 + 4, 9, 5, '#8a5a32');
+      p.rect(W / 2 - 10, H / 2 + 8, 2, 6, OUTLINE);
+      p.rect(W / 2 + 4, H / 2 + 8, 2, 6, OUTLINE);
+      p.oval(W / 2 + 9, H / 2 - 3, 4, 3.5, OUTLINE);
+      p.oval(W / 2 + 9, H / 2 - 3, 3, 2.5, '#9a6a3a');
+      p.pix(W / 2 + 12, H / 2 - 3, '#e02020'); // a red nose
+      p.pix(W / 2 + 13, H / 2 - 3, '#e02020');
+      for (const x of [W / 2 + 6, W / 2 + 10]) {
+        p.rect(x, H / 2 - 12, 1, 7, '#6a4426');
+        p.rect(x - 2, H / 2 - 11, 2, 1, '#6a4426');
+        p.rect(x + 1, H / 2 - 9, 2, 1, '#6a4426');
+      }
+      break;
+    case 'hay':
+      p.rect(1, 3, 14, 11, OUTLINE);
+      p.rect(2, 4, 12, 9, '#d4b060');
+      for (let y = 5; y < 13; y += 2) p.rect(2, y, 12, 1, '#b8943c');
+      p.rect(5, 4, 1, 9, '#8a6a28');
+      p.rect(10, 4, 1, 9, '#8a6a28');
+      break;
+    case 'sleigh':
+      p.rect(2, 2, W - 8, H - 8, OUTLINE);
+      p.rect(3, 3, W - 10, H - 10, '#c02030');
+      p.rect(3, 3, W - 10, 3, '#e8c038');
+      p.oval(16, H / 2 - 2, 9, 5, '#3a6ad0');
+      p.oval(28, H / 2 - 1, 6, 4, '#2e8a3a');
+      p.rect(0, H - 5, W - 2, 2, '#e8c038');
+      p.rect(W - 4, H - 9, 2, 6, '#e8c038');
+      p.rect(4, H - 6, 2, 2, OUTLINE);
+      p.rect(W - 14, H - 6, 2, 2, OUTLINE);
+      break;
+    case 'xmastree': {
+      p.rect(W / 2 - 2, H - 5, 4, 5, '#5a3a1e');
+      for (let i = 0; i < H - 6; i++) {
+        const half = Math.round(1 + (i * (W / 2 - 2)) / (H - 6));
+        p.rect(W / 2 - half, i + 1, half * 2, 1, i % 6 < 2 ? '#2e8a3a' : '#1f6a2c');
+      }
+      const balls = ['#d02030', '#e8c038', '#3a6ad0', '#f4f4f4'];
+      for (let i = 0; i < 9; i++) p.pix(W / 2 - 6 + Math.floor(rng() * 12), 8 + Math.floor(rng() * (H - 16)), shade(rng, balls));
+      p.rect(W / 2 - 1, 0, 2, 2, '#f0d040');
+      break;
+    }
+    case 'giftpile':
+      for (const [x, y, c] of [[2, 14, '#d02040'], [16, 16, '#3a6ad0'], [8, 4, '#2e8a3a'], [20, 4, '#e8c038']] as const) {
+        p.rect(x, y, 11, 10, OUTLINE);
+        p.rect(x + 1, y + 1, 9, 8, c);
+        p.rect(x + 5, y + 1, 1, 8, '#f4f4f4');
+        p.rect(x + 1, y + 4, 9, 1, '#f4f4f4');
+      }
+      break;
     case 'well':
       p.oval(8, 9, 7, 6, OUTLINE);
       p.oval(8, 9, 6, 5, '#8d8577');
@@ -1065,6 +1291,11 @@ export function generateArt(scene: Phaser.Scene, furniture: Furniture[]) {
   makeCanvas(scene, 'vivaan', ART, ART, (p) => p.sprite(VIVAAN, VIVAAN_PAL));
   makeCanvas(scene, 'vivaan_sleep', ART, ART, (p) => p.sprite(VIVAAN_HEAD, { ...VIVAAN_PAL, z: '#4a2a20' }));
   makeCanvas(scene, 'vivaan_awake', ART, ART, (p) => p.sprite(VIVAAN_HEAD, { ...VIVAAN_PAL, z: '#ffffff' }));
+  makeCanvas(scene, 'skin_snowman', ART, ART, (p) => p.sprite(SNOWMAN, SNOWMAN_PAL));
+  makeCanvas(scene, 'skin_present', ART, ART, (p) => p.sprite(PRESENT, PRESENT_PAL));
+  makeCanvas(scene, 'skin_santa', ART, ART, (p) => p.sprite(SANTA, SANTA_PAL));
+  makeCanvas(scene, 'skin_elf', ART, ART, (p) => p.sprite(ELF, { ...ELF_PAL, g: '#c02030', b: '#2e8a3a', r: '#f4f4f4' }));
+  makeCanvas(scene, 'elf_guard', ART, ART, (p) => p.sprite(ELF, ELF_PAL));
   makeCanvas(scene, 'snute_angry', ART, ART, (p) => {
     p.sprite(DOG, { ...DOG_PAL, e: '#ff2020', b: '#c04020' });
     p.rect(12, 5, 3, 1, OUTLINE); // angry brow
@@ -1104,7 +1335,7 @@ export function generateArt(scene: Phaser.Scene, furniture: Furniture[]) {
 
   for (const f of furniture) {
     const key = furnitureKey(f);
-    const size = f.kind === 'tree' ? 24 : 0;
+    const size = f.kind === 'tree' || f.kind === 'pine' ? 24 : 0;
     makeCanvas(scene, key, size || f.w * ART, size || f.h * ART, (p) => drawFurniture(f.kind, p, f.w, f.h, seeded(f.x * 97 + f.y)));
   }
 

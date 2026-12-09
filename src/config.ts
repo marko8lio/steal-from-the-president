@@ -1,9 +1,12 @@
 // Game balance. Prices, entry fees, spawn counts and timings here MUST match
 // the SQL functions in supabase/migrations, which validate every run server-side.
 
-/** easy/hard = World 1 (the President's villa), w2 = World 2 (Markus' house), w3 = World 3 (Silas' house + the secret village). */
-export type Level = 'easy' | 'hard' | 'w2' | 'w3';
-export type World = 'w1' | 'w2' | 'w3';
+/**
+ * easy/hard = World 1 (the President's villa), w2 = World 2 (Markus' house),
+ * w3 = World 3 (Silas' house + the secret village), xmas = the Christmas mode at the North Pole.
+ */
+export type Level = 'easy' | 'hard' | 'w2' | 'w3' | 'xmas';
+export type World = 'w1' | 'w2' | 'w3' | 'xmas';
 export type ItemType =
   | 'diamond'
   | 'brunost'
@@ -29,17 +32,25 @@ export type ItemType =
   | 'cash'
   | 'watch'
   | 'goldbar'
-  | 'trophy';
-export type Ability = 'invisibility' | 'shapeshift' | 'gun' | 'flamethrower' | 'energy';
-export type Purchase = Ability | 'world2' | 'double' | 'silas_skin' | 'markus_skin' | 'world3' | 'vivaan_skin';
-export type Skin = 'thief' | 'silas' | 'markus' | 'vivaan';
+  | 'trophy'
+  | 'candycane'
+  | 'gingerbread'
+  | 'gift'
+  | 'goldgift'
+  | 'token';
+/** 'memory' comes with the Elf skin (won in the Christmas lottery), not from the shop. */
+export type Ability = 'invisibility' | 'shapeshift' | 'gun' | 'flamethrower' | 'energy' | 'memory';
+export type Purchase = Exclude<Ability, 'memory'> | 'world2' | 'double' | 'silas_skin' | 'markus_skin' | 'world3' | 'vivaan_skin';
+export type XmasSkin = 'snowman' | 'present' | 'santa' | 'elf';
+export type Skin = 'thief' | 'silas' | 'markus' | 'vivaan' | XmasSkin;
 
-export const worldOf = (l: Level): World => (l === 'w2' ? 'w2' : l === 'w3' ? 'w3' : 'w1');
+export const worldOf = (l: Level): World => (l === 'easy' || l === 'hard' ? 'w1' : l);
 
 export const ITEMS: Record<World, ItemType[]> = {
   w1: ['diamond', 'brunost', 'ostehovel', 'fiskekaker', 'brus', 'krone', 'pokemon'],
   w2: ['pokemon', 'nintendo', 'playstation', 'gta6', 'mac', 'pc', 'snute', 'bosscard'],
   w3: ['cash', 'pc', 'backpack', 'watch', 'ipad', 'goldbar', 'phone', 'snute', 'sushi', 'gomu', 'strawhat', 'vivaanchest', 'trophy'],
+  xmas: ['candycane', 'gingerbread', 'gift', 'goldgift', 'token'],
 };
 
 /** Items that are not lying around at the start: the rare Snute and boss drops. */
@@ -89,6 +100,14 @@ export const PRICES: Record<Level, Partial<Record<ItemType, number>>> = {
     vivaanchest: 1_000_000_000_000,
     trophy: 100_000_000_000_000,
   },
+  // Christmas tokens are worth no money: they go to the lottery instead.
+  xmas: {
+    candycane: 10_000_000,
+    gingerbread: 50_000_000,
+    gift: 200_000_000,
+    goldgift: 1_000_000_000,
+    token: 0,
+  },
 };
 
 export const price = (l: Level, t: ItemType) => PRICES[l][t] ?? 0;
@@ -101,12 +120,32 @@ export const SPAWN_COUNTS: Record<World, Partial<Record<ItemType, number>>> = {
     cash: 6, pc: 8, backpack: 7, watch: 3, ipad: 6, goldbar: 2, phone: 4, snute: 1,
     sushi: 3, gomu: 2, strawhat: 1, vivaanchest: 1, trophy: 1,
   },
+  xmas: { candycane: 12, gingerbread: 8, gift: 5, goldgift: 2, token: 3 },
 };
 
 /** Valuables found only inside the village cabins. */
 export const VILLAGE_ITEMS: ItemType[] = ['cash', 'watch', 'goldbar'];
 
-export const ENTRY_FEE: Record<Level, number> = { easy: 0, hard: 100_000, w2: 0, w3: 0 };
+export const ENTRY_FEE: Record<Level, number> = { easy: 0, hard: 100_000, w2: 0, w3: 0, xmas: 0 };
+
+/** Christmas lottery: one token per spin, no refund for duplicates. Chances in percent. */
+export const XMAS_SKINS: XmasSkin[] = ['snowman', 'present', 'santa', 'elf'];
+export const LOTTERY_ODDS: Record<XmasSkin, number> = { snowman: 50, present: 35, santa: 14.5, elf: 0.5 };
+
+/** Advent calendar (1–24 December): 30 % one token, otherwise money (cumulative "at least" chances). */
+export const ADVENT_TOKEN_CHANCE = 0.3;
+export const ADVENT_MONEY: [number, number][] = [
+  [100_000_000_000, 0.01],
+  [10_000_000_000, 0.02],
+  [1_000_000_000, 0.1],
+  [500_000_000, 0.5],
+  [100_000_000, 1],
+];
+
+/** Daily streak: day n pays n × 10m, at most 1b. */
+export const STREAK_STEP = 10_000_000;
+export const STREAK_MAX = 1_000_000_000;
+export const streakReward = (day: number) => Math.min(day * STREAK_STEP, STREAK_MAX);
 
 export const SHOP_PRICES: Record<Purchase, number> = {
   invisibility: 1_000_000,
@@ -126,7 +165,8 @@ export const ABILITY_DURATION = 5; // seconds (invisibility, shapeshift, gun/fla
 export const ENERGY_DURATION = 10;
 export const ENERGY_SPEED = 1.8;
 export const ABILITY_COOLDOWN = 10; // seconds, counted after the effect ends
-export const abilityDuration = (a: Ability) => (a === 'energy' ? ENERGY_DURATION : ABILITY_DURATION);
+export const MEMORY_DURATION = 10;
+export const abilityDuration = (a: Ability) => (a === 'energy' ? ENERGY_DURATION : a === 'memory' ? MEMORY_DURATION : ABILITY_DURATION);
 
 export const RUN_SECONDS = 180;
 export const STEAL_SECONDS = 1;
@@ -186,11 +226,21 @@ export const GUARD_STATS: Record<Level, GuardStats> = {
   hard: { patrolSpeed: 70, chaseSpeed: 128, viewRange: 7, viewAngle: 100, giveUp: 6, alertRadius: 14 },
   w2: { patrolSpeed: 75, chaseSpeed: 134, viewRange: 7.5, viewAngle: 105, giveUp: 7, alertRadius: 14 },
   w3: { patrolSpeed: 80, chaseSpeed: 138, viewRange: 8, viewAngle: 110, giveUp: 8, alertRadius: 15 },
+  xmas: { patrolSpeed: 70, chaseSpeed: 128, viewRange: 7, viewAngle: 100, giveUp: 6, alertRadius: 12 },
 };
 
 /** Texture of the guards on each level (also what Shapeshifting turns you into). */
-export const GUARD_SPRITE: Record<Level, string> = { easy: 'snute', hard: 'silas', w2: 'markus', w3: 'vivaan' };
+export const GUARD_SPRITE: Record<Level, string> = { easy: 'snute', hard: 'silas', w2: 'markus', w3: 'vivaan', xmas: 'elf_guard' };
 
-export const SKIN_SPRITE: Record<Skin, string> = { thief: 'thief', silas: 'silas_white', markus: 'markus', vivaan: 'vivaan' };
+export const SKIN_SPRITE: Record<Skin, string> = {
+  thief: 'thief',
+  silas: 'silas_white',
+  markus: 'markus',
+  vivaan: 'vivaan',
+  snowman: 'skin_snowman',
+  present: 'skin_present',
+  santa: 'skin_santa',
+  elf: 'skin_elf',
+};
 
 export const PLAYER_SPEED = 140;

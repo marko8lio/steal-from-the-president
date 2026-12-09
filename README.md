@@ -74,9 +74,28 @@ once per player. The **green house** has an admin panel.
 
 **Admin panel.** The password is checked by the `admin_login` function and stored only as a bcrypt hash in
 `admin_config` (never in this repo). Admins can give themselves money, unlock everything and fight the angry
-Snute again. Admin players get a 🛠️ badge and are hidden from the leaderboard.
+Snute again and get Christmas tokens. Admin players get a 🛠️ badge; money from the panel does not count on the
+fortune leaderboard.
 
-Leaderboard: total fortune, best run (easy), best run (hard), best run (World 2) and best run (World 3).
+### 🎄 Christmas update
+
+- **Christmas mode – the North Pole** (free once Markus' house is unlocked): elf workshop, Christmas list
+  room, the barn (reindeer), the elves' house and snow land, guarded by 20 elves. Steal candy canes (10m),
+  gingerbread men (50m), presents (200m), golden presents (1b) and **Christmas tokens** 🎟️ (3 per run).
+- **Christmas lottery**: 1 token per draw (no refund for duplicates). Snowman 50 %, Present 35 %,
+  Santa 14.5 %, **Elf 0.5 %** (1 in 200). The Elf skin gives the 💭 power (`V`): everyone in your room forgets
+  you for 10 s, 10 s cooldown, and only while you wear the Elf skin.
+- **Advent calendar** (1–24 December, Norwegian time): one door a day. 30 % one token, otherwise money:
+  always at least 100m, 50 % at least 500m, 10 % at least 1b, 2 % at least 10b, 1 % 100b.
+- **Daily streak**: claim once a day; day n pays n × 10m (max 1b); missing a day starts over at 1.
+
+Leaderboard: total fortune (without money from the admin panel), best run (easy, hard, World 2, World 3)
+and longest streak. Everyone is on the leaderboard, admins included.
+
+**Keeping progress safe.** Progress lives in Supabase, tied to the browser's anonymous account. The free
+Supabase plan pauses a project after a week without activity, so the `Keep Supabase awake` workflow reads
+the leaderboard once a day. (GitHub turns off scheduled workflows in a repo with no commits for 60 days; it
+emails you, and one click re-enables it.)
 
 ## Local development
 
@@ -96,7 +115,8 @@ To connect to Supabase locally, copy `.env.example` to `.env.local` and fill in 
 3. **SQL Editor → New query**: paste the contents of
    [`supabase/migrations/001_init.sql`](supabase/migrations/001_init.sql) and run it, then do the
    same with [`002_world2.sql`](supabase/migrations/002_world2.sql) and
-   [`003_world3.sql`](supabase/migrations/003_world3.sql) (or run `npx supabase db push`).
+   [`003_world3.sql`](supabase/migrations/003_world3.sql) and [`004_christmas.sql`](supabase/migrations/004_christmas.sql)
+   (or run `npx supabase db push`).
    Then set the admin password (replace `<password>`):
    ```sql
    insert into public.admin_config (id, password_hash)
@@ -128,5 +148,5 @@ and computes the loot value itself).
 
 Prices, spawn counts, entry fees and timings are in [`src/config.ts`](src/config.ts) **and**
 in the SQL functions `item_price`, `item_spawn_count`, `shop_price`, `start_run` and `finish_run`
-(latest versions in `003_world3.sql`).
+(latest versions in `004_christmas.sql`; `shop_price` and `buy_ability` in `003_world3.sql`).
 Keep them in sync, then re-run the changed functions in the SQL editor.
