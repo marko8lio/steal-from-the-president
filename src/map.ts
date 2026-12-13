@@ -33,8 +33,9 @@ export enum T {
   Hay = 23,
   LogWall = 24,
   Ice = 25,
+  Marble = 26,
 }
-export const TILE_COUNT = 26;
+export const TILE_COUNT = 27;
 
 export type RoomId =
   | 'bedroom'
@@ -59,7 +60,11 @@ export type RoomId =
   | 'listroom'
   | 'barn'
   | 'elfhouse'
-  | 'snowland';
+  | 'snowland'
+  | 'office'
+  | 'checkin'
+  | 'viproom'
+  | 'secretroom';
 
 interface Rect {
   x0: number;
@@ -128,7 +133,7 @@ export interface Furniture {
 
 const f = (kind: FurnitureKind, x: number, y: number, w = 1, h = 1): Furniture => ({ kind, x, y, w, h });
 
-export type InteractKind = 'toVillage' | 'toHouse' | 'blueHouse' | 'greenHouse';
+export type InteractKind = 'toVillage' | 'toHouse' | 'blueHouse' | 'greenHouse' | 'keypad';
 
 /** Something the player can tap to walk up to and use (the red car, the village doors). */
 export interface Interactable {
@@ -164,6 +169,8 @@ interface MapDef {
   /** No trees in these areas. */
   treeFree: Rect[];
   interactables?: Interactable[];
+  /** Door tiles that stay shut until the right code is typed (the bank's secret room). */
+  secretDoors?: [number, number][];
   /** Ground outside (grass by default, snow at the North Pole) and the tree that grows on it. */
   ground?: [T, T];
   tree?: 'tree' | 'pine';
@@ -497,6 +504,66 @@ const NORTH_POLE: MapDef = {
   },
 };
 
+// ---------------------------------------------------------------- World 4: the bank
+
+const BANK_EXIT = { x0: 31, y0: 44, x1: 39, y1: 49 };
+
+const BANK: MapDef = {
+  seed: 4004,
+  wall: T.ModernWall,
+  rooms: [
+    { id: 'vault', x0: 24, y0: 4, x1: 46, y1: 18, floor: T.Vault, wall: T.Wall },
+    { id: 'hallway', x0: 20, y0: 18, x1: 50, y1: 26, floor: T.Marble },
+    { id: 'secretroom', x0: 8, y0: 16, x1: 20, y1: 26, floor: T.Carpet, wall: T.Wall },
+    { id: 'office', x0: 4, y0: 26, x1: 20, y1: 40, floor: T.Parquet },
+    { id: 'checkin', x0: 20, y0: 26, x1: 50, y1: 40, floor: T.Marble },
+    { id: 'viproom', x0: 50, y0: 26, x1: 66, y1: 40, floor: T.Carpet },
+  ],
+  doors: [
+    [34, 18, T.VaultDoor], [35, 18, T.VaultDoor], // vault - hall
+    [30, 26, T.Marble], [31, 26, T.Marble], [32, 26, T.Marble], [33, 26, T.Marble], [34, 26, T.Marble],
+    [35, 26, T.Marble], [36, 26, T.Marble], [37, 26, T.Marble], [38, 26, T.Marble], [39, 26, T.Marble], [40, 26, T.Marble],
+    [20, 32, T.ModernDoor], [20, 33, T.ModernDoor], // office - check-in
+    [50, 32, T.ModernDoor], [50, 33, T.ModernDoor], // VIP room - check-in
+    [34, 40, T.ModernDoor], [35, 40, T.ModernDoor], [36, 40, T.ModernDoor], // front door
+    [20, 21, T.VaultDoor], // the secret room (locked)
+  ],
+  secretDoors: [[20, 21]],
+  furniture: [
+    // vault
+    f('chest', 26, 6), f('chest', 28, 6), f('chest', 42, 6), f('chest', 44, 6),
+    f('shelf', 30, 5, 3, 1), f('shelf', 38, 5, 3, 1), f('statue', 25, 16), f('statue', 45, 16),
+    // the secret room
+    f('statue', 10, 18), f('statue', 18, 18), f('chest', 14, 18),
+    // office
+    f('pcdesk', 6, 28, 4, 1), f('pcdesk', 12, 28, 4, 1), f('shelf', 17, 27, 2, 1), f('table', 8, 33, 3, 2),
+    f('closet', 5, 38, 3, 1), f('plant', 19, 39),
+    // check-in
+    f('kcounter', 24, 28, 10, 1), f('kcounter', 37, 28, 10, 1), f('couch', 24, 35, 5, 1), f('couch', 40, 35, 5, 1),
+    f('plant', 21, 39), f('plant', 49, 39), f('plant', 21, 27), f('plant', 49, 27),
+    // VIP room
+    f('tv', 54, 27, 4, 1), f('couch', 53, 30, 6, 1), f('coffeetable', 54, 32, 4, 1), f('diningtable', 58, 35, 4, 2),
+    f('aquarium', 60, 38, 4, 1), f('plant', 65, 27), f('plant', 65, 39),
+    // hallway
+    f('plant', 21, 19), f('plant', 49, 19), f('statue', 30, 19), f('statue', 40, 19),
+    // the getaway car
+    f('car', 40, 45, 3, 2),
+  ],
+  house: { x0: 4, y0: 4, x1: 66, y1: 40 },
+  exitZone: BANK_EXIT,
+  playerStart: { x: 35, y: 47 },
+  sleeperBed: null,
+  sleeperRoom: 'vault',
+  bossDoors: [],
+  outdoorRooms: [],
+  treeFree: [{ x0: 28, y0: 41, x1: 44, y1: 50 }],
+  interactables: [{ kind: 'keypad', x: 20, y: 20, w: 1, h: 3, approach: { x: 21, y: 21 } }],
+  decorate: (tiles) => {
+    fill(tiles, { x0: 34, y0: 41, x1: 36, y1: 49 }, T.Concrete);
+    fill(tiles, BANK_EXIT, T.Concrete);
+  },
+};
+
 // ---------------------------------------------------------------- builder
 
 export interface GameMap {
@@ -515,6 +582,7 @@ export interface GameMap {
   sleeperRoom: RoomId;
   bossDoors: [number, number][];
   interactables: Interactable[];
+  secretDoors: [number, number][];
 }
 
 const inRect = (x: number, y: number, r: Rect) => x >= r.x0 && x <= r.x1 && y >= r.y0 && y <= r.y1;
@@ -551,6 +619,10 @@ function build(world: World, def: MapDef): GameMap {
       if (wall || t === T.Water) blocked[y * W + x] = 1;
       if (wall) sightBlocked[y * W + x] = 1;
     }
+  for (const [x, y] of def.secretDoors ?? []) {
+    blocked[y * W + x] = 1;
+    sightBlocked[y * W + x] = 1;
+  }
   const markFurniture = (fu: Furniture) => {
     for (let y = fu.y; y < fu.y + fu.h; y++) for (let x = fu.x; x < fu.x + fu.w; x++) blocked[y * W + x] = 1;
   };
@@ -609,6 +681,7 @@ function build(world: World, def: MapDef): GameMap {
     sleeperRoom: def.sleeperRoom,
     bossDoors: def.bossDoors,
     interactables: def.interactables ?? [],
+    secretDoors: def.secretDoors ?? [],
   };
 }
 
@@ -616,3 +689,4 @@ export const buildVilla = () => build('w1', VILLA);
 export const buildHouse = () => build('w2', HOUSE);
 export const buildSilasHouse = () => build('w3', SILAS_HOUSE);
 export const buildNorthPole = () => build('xmas', NORTH_POLE);
+export const buildBank = () => build('w4', BANK);

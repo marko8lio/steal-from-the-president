@@ -930,3 +930,123 @@ p {
   padding: 12px 20px;
   margin-bottom: 8px;
 }
+
+/* ------------------------------------------------ bank, calendar doors, accounts */
+
+.diff-card.w4 {
+  width: 100%;
+  background: linear-gradient(#2a3a6a, #10182e);
+}
+
+.diff-card.w4.locked {
+  filter: grayscale(0.4) brightness(0.85);
+}
+
+.door.started {
+  background: linear-gradient(#e8c038, #b08a20);
+  color: var(--ink);
+}
+
+.door.future {
+  opacity: 0.45;
+}
+
+.door.selected {
+  outline: 3px solid var(--ink);
+  outline-offset: 1px;
+}
+
+.door-detail {
+  margin: 4px 0 12px;
+  padding: 10px 12px;
+  text-align: left;
+  border: 2px dashed rgba(74, 46, 23, 0.45);
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.25);
+}
+
+.door-detail h2 {
+  margin-top: 0;
+}
+
+.door-detail .btn {
+  width: 100%;
+}
+
+.account-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 8px 0;
+  flex-wrap: wrap;
+}
+
+.account-email {
+  flex: 1 1 140px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: left;
+  font-size: 14px;
+}
+
+.btn.save-progress {
+  width: 100%;
+  margin: 8px 0;
+  font-size: 16px;
+}
+
+.input.code {
+  font-size: 24px;
+  letter-spacing: 6px;
+  text-align: center;
+}
+
+.input.small {
+  min-width: 0;
+  flex: 1 1 120px;
+  font-size: 14px;
+  padding: 6px 8px;
+}
+
+.claim-list {
+  list-style: none;
+  margin: 6px 0 12px;
+  padding: 0;
+  width: 100%;
+  text-align: left;
+}
+
+.claim-list li {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 8px 4px;
+  border-bottom: 1px solid rgba(74, 46, 23, 0.25);
+}
+
+.claim-list .name {
+  flex: 1;
+  font-weight: 700;
+}
+
+.claim-info {
+  flex: 1 1 160px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 14px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.site-admin {
+  text-align: left;
+}
+
+.admin-search {
+  display: flex;
+  gap: 6px;
+}

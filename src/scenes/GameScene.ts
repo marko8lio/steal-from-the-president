@@ -4,6 +4,7 @@ import { W, H, type GameMap, type Interactable, type RoomId } from '../map';
 import {
   ABILITY_COOLDOWN,
   ABILITY_DURATION,
+  BANK_CODE,
   BOSSES,
   ENERGY_SPEED,
   FLAME_COOLDOWN,
@@ -49,6 +50,8 @@ export interface GameStart {
   snute: boolean;
   /** The angry Snute in the village was already beaten (once per player). */
   snuteBeaten: boolean;
+  /** Won the bank's secret room code from the Christmas calendar. */
+  bankCode: boolean;
 }
 
 export interface AbilityState {
@@ -117,6 +120,14 @@ const ITEM_ROOMS: Record<World, Partial<Record<ItemType, Partial<Record<RoomId, 
     goldgift: { listroom: 2, barn: 1 },
     token: { workshop: 1, listroom: 1, barn: 1, elfhouse: 1, snowland: 1 },
   },
+  w4: {
+    cash: { checkin: 2, office: 2, vault: 1, viproom: 1 },
+    watch: { viproom: 3, office: 1 },
+    goldbar: { vault: 4 },
+    diamond: { vault: 2, viproom: 2 },
+    safe: { vault: 1 },
+    crown: { secretroom: 1 },
+  },
 };
 
 const GUARD_ROOMS: Record<World, Partial<Record<RoomId, number>>> = {
@@ -126,6 +137,7 @@ const GUARD_ROOMS: Record<World, Partial<Record<RoomId, number>>> = {
   // Nobody can reach the village: only the red car goes there.
   w3: { bedroom1: 2, bedroom2: 3, tvroom: 3, kitchen: 3, dining: 3, living: 3, hallway: 4, bathroom: 1, outside: 3 },
   xmas: { workshop: 4, listroom: 3, elfhouse: 3, hallway: 3, barn: 3, snowland: 4 },
+  w4: { checkin: 5, office: 3, viproom: 3, hallway: 3, vault: 4, outside: 2 },
 };
 
 interface Item {
@@ -204,6 +216,9 @@ export class GameScene extends Phaser.Scene {
   private mult = 1;
   private snute = false;
   private snuteBeaten = false;
+  private bankCode = false;
+  private secretOpen = false;
+  private secretDoorImgs: Phaser.GameObjects.Image[] = [];
   private targetInteract: Interactable | null = null;
 
   private player!: Phaser.GameObjects.Image;
@@ -263,6 +278,9 @@ export class GameScene extends Phaser.Scene {
     this.mult = data.double ? 2 : 1;
     this.snute = data.snute;
     this.snuteBeaten = data.snuteBeaten;
+    this.bankCode = data.bankCode;
+    this.secretOpen = false;
+    this.secretDoorImgs = [];
     this.targetInteract = null;
     const ab = (owned: boolean): AbilityState => ({ owned, active: 0, cooldown: 0 });
     this.abilities = Object.fromEntries(ABILITIES.map((a) => [a, ab(data.abilities[a])])) as Record<Ability, AbilityState>;
@@ -334,11 +352,16 @@ export class GameScene extends Phaser.Scene {
 
     const onUse = (a: Ability) => this.useAbility(a);
     const onQuit = () => this.endRun('quit');
+    const onCode = (code: string) => this.tryCode(code);
     bus.on('use-ability', onUse);
     bus.on('quit', onQuit);
+    bus.on('keypad-code', onCode);
+    this.lockSecretDoors(true);
     this.events.once('shutdown', () => {
       bus.off('use-ability', onUse);
       bus.off('quit', onQuit);
+      bus.off('keypad-code', onCode);
+      this.lockSecretDoors(true);
       this.scale.off('resize', this.layout, this);
       // The maps are shared between runs, so never leave the boss doors locked.
       this.unlockDoors();
@@ -382,7 +405,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   private sleepTexture(awake: boolean) {
-    return `${{ w1: 'king', w2: 'markus', w3: 'vivaan', xmas: 'king' }[this.world]}_${awake ? 'awake' : 'sleep'}`;
+    return `${{ w1: 'king', w2: 'markus', w3: 'vivaan', xmas: 'king', w4: 'king' }[this.world]}_${awake ? 'awake' : 'sleep'}`;
   }
 
   private spawnItems() {
@@ -408,7 +431,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   private isValuable(value: number) {
-    return value >= { w1: price(this.level, 'brus'), w2: 100_000_000, w3: 100_000_000_000, xmas: 200_000_000 }[this.world];
+    return value >= { w1: price(this.level, 'brus'), w2: 100_000_000, w3: 100_000_000_000, xmas: 200_000_000, w4: 10_000_000_000_000 }[this.world];
   }
 
   private makeItem(type: ItemType, x: number, y: number): Item {
@@ -764,8 +787,39 @@ export class GameScene extends Phaser.Scene {
     return tileOf(x) >= ez.x0 && tileOf(x) <= ez.x1 && tileOf(y) >= ez.y0 && tileOf(y) <= ez.y1;
   }
 
-  /** The red cars and the village doors. */
+  /** The bank's secret room stays shut until the code from the Christmas calendar is typed in. */
+  private lockSecretDoors(locked: boolean) {
+    for (const [x, y] of this.gm.secretDoors) {
+      this.gm.blocked[y * W + x] = locked ? 1 : 0;
+      this.gm.sightBlocked[y * W + x] = locked ? 1 : 0;
+    }
+    this.secretDoorImgs.forEach((d) => d.destroy());
+    this.secretDoorImgs = locked
+      ? this.gm.secretDoors.map(([x, y]) => this.add.image(x * TILE, y * TILE, 'locked_door').setOrigin(0, 0).setDepth(-4500))
+      : [];
+  }
+
+  private tryCode(code: string) {
+    if (this.ended || this.secretOpen) return;
+    // Without the calendar prize the lock won't budge, even with the right digits.
+    if (code !== BANK_CODE || !this.bankCode) {
+      sfx.deny();
+      return void bus.emit('toast', 'wrongCode');
+    }
+    this.secretOpen = true;
+    this.lockSecretDoors(false);
+    sfx.escape();
+    bus.emit('toast', 'secretOpen');
+  }
+
+  /** The red cars, the village doors and the bank's keypad. */
   private interact(ia: Interactable) {
+    if (ia.kind === 'keypad') {
+      if (this.secretOpen) return;
+      sfx.click();
+      bus.emit('keypad-open');
+      return;
+    }
     if (ia.kind === 'toVillage' || ia.kind === 'toHouse') {
       if (this.bossActive) return void bus.emit('toast', 'cantFlee');
       const d = ia.dest!;
@@ -811,7 +865,7 @@ export class GameScene extends Phaser.Scene {
     this.loot += value;
     const label = item.type === 'token' ? '+1 🎟️' : `+${money(value)}`;
     const big =
-      item.type === 'token' || value >= { w1: price(this.level, 'krone') * this.mult, w2: 500_000_000, w3: 500_000_000_000, xmas: 1_000_000_000 }[this.world];
+      item.type === 'token' || value >= { w1: price(this.level, 'krone') * this.mult, w2: 500_000_000, w3: 500_000_000_000, xmas: 1_000_000_000, w4: 50_000_000_000_000 }[this.world];
     if (item.type === 'snute') sfx.bark();
     sfx.steal(big);
     const txt = this.add

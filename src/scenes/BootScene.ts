@@ -8,7 +8,7 @@ export class BootScene extends Phaser.Scene {
   }
 
   create() {
-    generateArt(this, [...maps.w1.furniture, ...maps.w2.furniture, ...maps.w3.furniture, ...maps.xmas.furniture]);
+    generateArt(this, [...maps.w1.furniture, ...maps.w2.furniture, ...maps.w3.furniture, ...maps.xmas.furniture, ...maps.w4.furniture]);
     this.scene.start('Title');
     bus.emit('ready');
   }

@@ -8,6 +8,9 @@ import {
   shopWorld,
   type AdminGrant,
   type BoardKind,
+  type CalendarDoor,
+  type ClaimableScore,
+  type ClaimRequest,
   type ItemCounts,
   type Player,
 } from './backend';
@@ -18,6 +21,9 @@ import { bus } from './world';
 import {
   ABILITY_COOLDOWN,
   ABILITY_DURATION,
+  ADVENT,
+  ADVENT_OLD_DOOR_PRICE,
+  BANK_CODE,
   ENERGY_DURATION,
   ENERGY_SPEED,
   ENTRY_FEE,
@@ -35,6 +41,9 @@ import {
   price,
   worldOf,
   type Ability,
+  type AdventChallenge,
+  type AdventReward,
+  type ItemType,
   type Level,
   type Purchase,
   type Skin,
@@ -60,7 +69,20 @@ const ABILITIES: Ability[] = ['invisibility', 'shapeshift', 'gun', 'flamethrower
 const ABILITY_ICON: Record<Ability, string> = { invisibility: '👻', shapeshift: '🎭', gun: '🔫', flamethrower: '🔥', energy: '⚡', memory: '💭' };
 const ABILITY_KEY: Record<Ability, string> = { invisibility: 'Q', shapeshift: 'E', gun: 'R', flamethrower: 'F', energy: 'C', memory: 'V' };
 const SHOP_ICON: Partial<Record<Purchase, string>> = { double: '💰', ...ABILITY_ICON };
-const SKINS: Skin[] = ['thief', 'silas', 'markus', 'vivaan', 'snowman', 'present', 'santa', 'elf'];
+const SKINS: Skin[] = [
+  'thief',
+  'silas',
+  'markus',
+  'vivaan',
+  'snowman',
+  'present',
+  'santa',
+  'elf',
+  'reindeer',
+  'gingerbread',
+  'nutcracker',
+  'goldthief',
+];
 const SKIN_KEY = 'sftp.skin';
 const SKIN_ITEM: Partial<Record<Purchase, Skin>> = { silas_skin: 'silas', markus_skin: 'markus', vivaan_skin: 'vivaan' };
 
@@ -74,7 +96,29 @@ const ownsSkin = (p: Player, s: Skin) =>
     present: p.hasPresentSkin,
     santa: p.hasSantaSkin,
     elf: p.hasElfSkin,
+    reindeer: p.calendarSkins.includes('reindeer'),
+    gingerbread: p.calendarSkins.includes('gingerbread'),
+    nutcracker: p.calendarSkins.includes('nutcracker'),
+    goldthief: p.calendarSkins.includes('goldthief'),
   })[s];
+
+function challengeText(c: AdventChallenge): string {
+  if (c.streak) return t('chStreak');
+  const parts = [t('chEscape', { place: t(`place_${c.level!}`) })];
+  const items = Object.entries(c.items ?? {}).map(([k, n]) => `${n} × ${t(`item_${k as ItemType}`)}`);
+  if (items.length) parts.push(t('chWith', { x: items.join(' + ') }));
+  if (c.minLoot) parts.push(t('chMinLoot', { x: money(c.minLoot) }));
+  return parts.join(' ');
+}
+
+function rewardText(r: AdventReward, done: boolean): string {
+  const parts: string[] = [];
+  if (r.money) parts.push(`💰 ${money(r.money)}`);
+  if (r.skin) parts.push(t('rwSkin', { s: t(`skin_${r.skin}`) }));
+  if (r.tokens) parts.push(`🎟️ ${r.tokens}`);
+  if (r.bankCode) parts.push(done ? t('rwCodeIs', { c: BANK_CODE }) : t('rwCode'));
+  return parts.join(' + ');
+}
 
 /** Cheapest to most expensive valuable lying around in a level (boss drops, Snute and tokens left out). */
 function valueRange(l: Level) {
@@ -116,6 +160,7 @@ export class UI {
     bus.on('hud', (s: HudState) => this.updateHud(s));
     bus.on('toast', (key: Key, vars?: Record<string, string | number>) => this.toast(t(key, vars)));
     bus.on('admin-open', () => this.showAdmin());
+    bus.on('keypad-open', () => this.showKeypad());
     bus.on('run-end', (e: { reason: EndReason; items: ItemCounts; loot: number }) => void this.onRunEnd(e));
     document.addEventListener('pointerdown', unlockAudio, { capture: true });
   }
@@ -247,6 +292,9 @@ export class UI {
           input,
           h('p', { class: error ? 'error' : 'hint' }, error ?? t('nicknameHint')),
           h('button', { class: 'btn primary', type: 'submit' }, t('start')),
+          backend.account().email
+            ? h('button', { class: 'btn', type: 'button', onclick: () => this.showClaim() }, t('haveOldScore'))
+            : backend.online && h('button', { class: 'btn', type: 'button', onclick: () => this.showLogin() }, t('loginTitle')),
         ),
       ];
     });
@@ -266,14 +314,14 @@ export class UI {
             class: `diff-card ${l}${canPay ? '' : ' locked'}`,
             onclick: () => (canPay ? this.startRun(l) : (sfx.deny(), this.toast(t('notEnough')))),
           },
-          h('span', { class: 'diff-name' }, l === 'w2' || l === 'w3' ? t(`${l}Name`) : l === 'xmas' ? `🎄 ${t('xmas')}` : t(l)),
+          h('span', { class: 'diff-name' }, l === 'w2' || l === 'w3' || l === 'w4' ? t(`${l}Name`) : l === 'xmas' ? `🎄 ${t('xmas')}` : t(l)),
           h('span', { class: 'diff-fee' }, fee ? t('costs', { x: money(fee) }) : t('free')),
           h('span', { class: 'diff-guards' }, guards),
           h('span', { class: 'diff-range' }, l === 'xmas' ? `${valueRange(l)} + 🎟️` : valueRange(l)),
         );
       };
-      const worldCard = (l: 'w2' | 'w3', unlocked: boolean) => {
-        const unlock = l === 'w2' ? 'world2' : 'world3';
+      const worldCard = (l: 'w2' | 'w3' | 'w4', unlocked: boolean) => {
+        const unlock = ({ w2: 'world2', w3: 'world3', w4: 'world4' } as const)[l];
         return unlocked
           ? h('div', { class: 'diff-row single' }, levelCard(l))
           : h(
@@ -287,6 +335,7 @@ export class UI {
       };
       const ownedSkins = SKINS.filter((s) => ownsSkin(p, s));
       const streakToday = p.lastStreakDate === osloDate();
+      const acct = backend.account();
       return [
         this.langButtons(),
         h(
@@ -296,6 +345,17 @@ export class UI {
           h('h1', {}, t('title')),
           h('p', { class: 'subtitle' }, t('subtitle')),
           this.wallet(),
+          backend.online &&
+            (acct.email
+              ? h(
+                  'div',
+                  { class: 'account-row' },
+                  h('span', { class: 'account-email' }, `✉️ ${acct.email}`),
+                  acct.siteAdmin && h('button', { class: 'btn small', onclick: () => this.showSiteAdmin() }, t('siteAdmin')),
+                  h('button', { class: 'btn small', onclick: () => this.showClaim() }, '📨'),
+                  h('button', { class: 'btn small', onclick: () => this.signOut() }, t('signOut')),
+                )
+              : h('button', { class: 'btn save-progress', onclick: () => this.showLogin() }, t('saveProgress'))),
           ownedSkins.length > 1 &&
             h(
               'div',
@@ -321,7 +381,7 @@ export class UI {
               h('strong', {}, `🔥 ${p.streak}`),
               h('span', {}, streakToday ? t('streakDone') : `${t('streakClaim')} +${money(streakReward(p.lastStreakDate === osloDate(new Date(Date.now() - 86_400_000)) ? p.streak + 1 : 1))}`),
             ),
-            h('button', { class: 'btn daily', onclick: () => this.showAdvent() }, h('strong', {}, '📅'), h('span', {}, t('advent'))),
+            h('button', { class: 'btn daily', onclick: () => this.showCalendar() }, h('strong', {}, '📅'), h('span', {}, t('calTitle'))),
             h('button', { class: 'btn daily', onclick: () => this.showLottery() }, h('strong', {}, `🎟️ ${p.xmasTokens}`), h('span', {}, t('lottery'))),
           ),
           h('h2', { class: 'world-title' }, t('world1')),
@@ -343,6 +403,9 @@ export class UI {
                 h('span', { class: 'diff-guards' }, t('xmasGuards')),
               ),
           h('p', { class: 'hint' }, t('xmasHint')),
+          h('h2', { class: 'world-title' }, t('world4')),
+          worldCard('w4', p.world4Unlocked),
+          p.world4Unlocked && h('p', { class: 'hint' }, t('w4Hint')),
           h(
             'div',
             { class: 'btn-row' },
@@ -442,6 +505,7 @@ export class UI {
       ['best_hard', 'tabBestHard'],
       ['best_w2', 'tabBestW2'],
       ['best_w3', 'tabBestW3'],
+      ['best_w4', 'tabBestW4'],
       ['best_streak', 'tabStreak'],
     ];
     this.show(() => [
@@ -525,6 +589,7 @@ export class UI {
         double: player.hasDouble,
         snute,
         snuteBeaten: player.snuteBeaten,
+        bankCode: player.bankCode,
       };
       this.game.scene.stop('Title');
       this.game.scene.stop('Game');
@@ -544,7 +609,7 @@ export class UI {
     const escaped = reason === 'escaped';
     const double = this.player!.hasDouble;
     const loot = escaped ? lootValue(level, items, double) : 0;
-    const prevBest = { easy: this.player!.bestEasy, hard: this.player!.bestHard, w2: this.player!.bestW2, w3: this.player!.bestW3, xmas: Infinity }[level];
+    const prevBest = { easy: this.player!.bestEasy, hard: this.player!.bestHard, w2: this.player!.bestW2, w3: this.player!.bestW3, w4: this.player!.bestW4, xmas: Infinity }[level];
     this.adminEl.classList.add('hidden');
     let saveFailed = false;
     if (this.runId) {
@@ -702,64 +767,423 @@ export class UI {
     }
   }
 
-  private showAdvent() {
-    let claims: Awaited<ReturnType<typeof backend.adventClaims>> | null = null;
-    let opening = false;
+  private showCalendar(selected?: number) {
+    let doors: CalendarDoor[] | null = null;
     const [, month, today] = osloDate().split('-').map(Number);
-    const open = month === 12 && today <= 24;
-    const openToday = async () => {
-      if (this.busy || opening) return;
-      opening = true;
+    const open = month === 12;
+    const lastDoor = open ? Math.min(today, 24) : 0;
+    const act = async (fn: () => Promise<void>) => {
+      if (this.busy) return;
       this.busy = true;
       try {
-        const res = await backend.openAdvent();
-        this.player = res.player;
-        claims = [...(claims ?? []), { day: res.day, kind: res.kind, amount: res.amount }];
-        sfx.buy();
-        this.toast(t('adventGot', { d: res.day, x: res.kind === 'token' ? `1 🎟️ ${t('item_token')}` : money(res.amount) }));
+        await fn();
       } catch (err) {
         sfx.deny();
         const code = err instanceof BackendError ? err.code : 'other';
-        this.toast(code === 'already' ? t('adventAlready') : code === 'closed' ? t('adventClosed') : t('error'));
+        this.toast(code === 'not_enough_money' ? t('notEnough') : code === 'closed' ? t('calClosed') : t('error'));
       } finally {
         this.busy = false;
-        opening = false;
+        doors = await backend.calendar().catch(() => doors);
         this.render();
       }
     };
+    const openDoor = (day: number) =>
+      act(async () => {
+        this.player = await backend.openDoor(day);
+        sfx.buy();
+        selected = day;
+      });
+    const collect = (day: number) =>
+      act(async () => {
+        const res = await backend.completeDoor(day);
+        this.player = res.player;
+        if (res.done) {
+          sfx.escape();
+          this.toast(t('calGot'));
+        } else {
+          sfx.deny();
+          this.toast(t('calNotYet'));
+        }
+      });
     this.show(() => {
-      const doors = Array.from({ length: 24 }, (_, i) => {
+      const grid = Array.from({ length: 24 }, (_, i) => {
         const day = i + 1;
-        const claim = claims?.find((c) => c.day === day);
-        const isToday = open && day === today;
-        const cls = claim ? 'door opened' : isToday ? 'door today' : day < today && open ? 'door missed' : 'door';
+        const door = doors?.find((d) => d.day === day);
+        const cls = door?.completedAt ? 'door opened' : door ? 'door started' : day === today && open ? 'door today' : day <= lastDoor ? 'door' : 'door future';
         return h(
           'button',
-          { class: cls, onclick: () => (isToday && !claim ? openToday() : sfx.deny()) },
-          claim ? h('span', { class: 'door-prize' }, claim.kind === 'token' ? '🎟️' : money(claim.amount)) : h('span', { class: 'door-num' }, String(day)),
+          { class: `${cls}${selected === day ? ' selected' : ''}`, onclick: () => ((selected = day), sfx.click(), this.render()) },
+          h('span', { class: 'door-num' }, door?.completedAt ? '✔' : String(day)),
         );
       });
+      let detail: Child = null;
+      if (selected) {
+        const day = selected;
+        const { challenge, reward } = ADVENT[day - 1];
+        const door = doors?.find((d) => d.day === day);
+        const action = door?.completedAt
+          ? h('p', { class: 'record' }, t('calDone'))
+          : door
+            ? h('button', { class: 'btn primary', onclick: () => collect(day) }, `🎁 ${t('calCheck')}`)
+            : day > lastDoor
+              ? h('p', { class: 'hint' }, open ? t('calFuture', { d: day }) : t('calClosed'))
+              : h(
+                  'button',
+                  { class: 'btn primary', onclick: () => openDoor(day) },
+                  day === today ? t('calOpenFree') : t('calOpenPaid', { x: money(ADVENT_OLD_DOOR_PRICE) }),
+                );
+        detail = h(
+          'div',
+          { class: 'door-detail' },
+          h('h2', {}, `${t('calTitle')} · ${day}.`),
+          door
+            ? h(
+                'div',
+                {},
+                h('p', {}, h('strong', {}, `${t('calChallenge')}: `), challengeText(challenge)),
+                h('p', {}, h('strong', {}, `${t('calPrize')}: `), rewardText(reward, !!door.completedAt)),
+              )
+            : null,
+          action,
+        );
+      }
       return [
         this.langButtons(),
         h(
           'div',
           { class: 'panel advent' },
-          h('h1', {}, `📅 ${t('advent')}`),
-          h('p', { class: 'hint' }, open ? t('adventDesc') : t('adventClosed')),
+          h('h1', {}, `📅 ${t('calTitle')}`),
+          h('p', { class: 'hint' }, open ? t('calDesc', { x: money(ADVENT_OLD_DOOR_PRICE) }) : t('calClosed')),
           this.wallet(t('wallet')),
-          h('div', { class: 'advent-grid' }, ...doors),
+          h('div', { class: 'advent-grid' }, ...grid),
+          detail,
           h('button', { class: 'btn', onclick: () => this.showMenu() }, `← ${t('back')}`),
         ),
       ];
     });
     backend
-      .adventClaims()
-      .then((c) => (claims = c))
+      .calendar()
+      .then((d) => (doors = d))
       .catch((e) => {
         console.error(e);
-        claims = [];
+        doors = [];
       })
       .finally(() => this.render());
+  }
+
+  // ------------------------------------------------------------ email accounts and old scores
+
+  private showLogin(sentTo?: string, error?: string) {
+    let email = sentTo ?? '';
+    let code = '';
+    const send = async (e: Event) => {
+      e.preventDefault();
+      if (this.busy) return;
+      if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email.trim())) return this.showLogin(undefined, t('badEmail'));
+      this.busy = true;
+      try {
+        await backend.sendLoginEmail(email.trim());
+        sfx.click();
+        this.showLogin(email.trim());
+      } catch (err) {
+        console.error(err);
+        const c = err instanceof BackendError ? err.code : 'other';
+        this.showLogin(undefined, c === 'too_many' ? t('emailTooMany') : t('error'));
+      } finally {
+        this.busy = false;
+      }
+    };
+    const verify = async (e: Event) => {
+      e.preventDefault();
+      if (this.busy) return;
+      this.busy = true;
+      try {
+        this.player = await backend.verifyLoginCode(sentTo!, code);
+        sfx.buy();
+        this.toast(t('loggedIn'));
+        if (this.player) this.showMenu();
+        else this.showNickname();
+      } catch {
+        sfx.deny();
+        this.showLogin(sentTo, t('badCode'));
+      } finally {
+        this.busy = false;
+      }
+    };
+    // Keep the game's ability hotkeys from firing while typing.
+    const stop = (e: Event) => e.stopPropagation();
+    this.show(() => {
+      const back = h('button', { class: 'btn', type: 'button', onclick: () => (this.player ? this.showMenu() : this.showNickname()) }, `← ${t('back')}`);
+      if (!sentTo) {
+        const input = h('input', {
+          class: 'input',
+          type: 'email',
+          placeholder: t('emailPlaceholder'),
+          autocomplete: 'email',
+          value: email,
+          oninput: (e: Event) => (email = (e.target as HTMLInputElement).value),
+          onkeydown: stop,
+        });
+        setTimeout(() => (input as HTMLInputElement).focus(), 50);
+        return [
+          this.langButtons(),
+          h(
+            'form',
+            { class: 'panel center', onsubmit: send },
+            h('h1', {}, `🔐 ${t('loginTitle')}`),
+            h('p', { class: 'hint' }, t('loginDesc')),
+            input,
+            error && h('p', { class: 'error' }, error),
+            h('button', { class: 'btn primary', type: 'submit' }, t('sendLink')),
+            back,
+          ),
+        ];
+      }
+      const input = h('input', {
+        class: 'input code',
+        inputmode: 'numeric',
+        autocomplete: 'one-time-code',
+        placeholder: t('codePlaceholder'),
+        maxlength: 10,
+        oninput: (e: Event) => (code = (e.target as HTMLInputElement).value),
+        onkeydown: stop,
+      });
+      setTimeout(() => (input as HTMLInputElement).focus(), 50);
+      return [
+        this.langButtons(),
+        h(
+          'form',
+          { class: 'panel center', onsubmit: verify },
+          h('h1', {}, `✉️ ${t('codeTitle')}`),
+          h('p', {}, t('codeDesc', { e: sentTo })),
+          input,
+          error && h('p', { class: 'error' }, error),
+          h('button', { class: 'btn primary', type: 'submit' }, t('verify')),
+          back,
+        ),
+      ];
+    });
+  }
+
+  private async signOut() {
+    if (this.busy || !confirm(t('signOutConfirm'))) return;
+    this.busy = true;
+    try {
+      this.player = await backend.signOut();
+      if (this.player) this.showMenu();
+      else this.showNickname();
+    } catch (e) {
+      console.error(e);
+      this.toast(t('error'));
+    } finally {
+      this.busy = false;
+    }
+  }
+
+  private showClaim(error?: string) {
+    let nickname = '';
+    let note = '';
+    let mine: ClaimRequest[] | null = null;
+    const stop = (e: Event) => e.stopPropagation();
+    const submit = async (e: Event) => {
+      e.preventDefault();
+      if (this.busy || !nickname.trim()) return;
+      this.busy = true;
+      try {
+        await backend.requestClaim(nickname.trim(), note.trim());
+        sfx.buy();
+        this.toast(t('claimSent'));
+        this.showClaim();
+      } catch (err) {
+        sfx.deny();
+        const c = err instanceof BackendError ? err.code : 'other';
+        const msg = {
+          no_score: t('noScore'),
+          not_claimable: t('notClaimable'),
+          already: t('alreadyAsked'),
+          login_required: t('loginRequired'),
+          too_many: t('emailTooMany'),
+        }[c as string];
+        this.showClaim(msg ?? t('error'));
+      } finally {
+        this.busy = false;
+      }
+    };
+    this.show(() => [
+      this.langButtons(),
+      h(
+        'form',
+        { class: 'panel center', onsubmit: submit },
+        h('h1', {}, `📨 ${t('claimTitle')}`),
+        h('p', { class: 'hint' }, t('claimDesc')),
+        h('input', {
+          class: 'input',
+          maxlength: 16,
+          placeholder: t('nicknamePlaceholder'),
+          autocomplete: 'off',
+          oninput: (e: Event) => (nickname = (e.target as HTMLInputElement).value),
+          onkeydown: stop,
+        }),
+        h('input', {
+          class: 'input',
+          maxlength: 300,
+          placeholder: t('claimNote'),
+          autocomplete: 'off',
+          oninput: (e: Event) => (note = (e.target as HTMLInputElement).value),
+          onkeydown: stop,
+        }),
+        error && h('p', { class: 'error' }, error),
+        h('button', { class: 'btn primary', type: 'submit' }, t('claimSend')),
+        mine && mine.length > 0 && h('h2', {}, t('claimMine')),
+        mine &&
+          mine.length > 0 &&
+          h(
+            'ul',
+            { class: 'claim-list' },
+            ...mine.map((r) => h('li', {}, h('span', { class: 'name' }, r.nickname), h('span', {}, t(`claim_${r.status}`)))),
+          ),
+        h('button', { class: 'btn', type: 'button', onclick: () => (this.player ? this.showMenu() : this.showNickname()) }, `← ${t('back')}`),
+      ),
+    ]);
+    backend
+      .myClaims()
+      .then((r) => (mine = r))
+      .catch(console.error)
+      .finally(() => this.render());
+  }
+
+  private showSiteAdmin() {
+    let claims: ClaimRequest[] | null = null;
+    let scores: ClaimableScore[] = [];
+    let search = '';
+    const emails: Record<string, string> = {};
+    const stop = (e: Event) => e.stopPropagation();
+    const load = async () => {
+      claims = await backend.adminClaims().catch(() => []);
+      this.render();
+    };
+    const run = async (fn: () => Promise<void>) => {
+      if (this.busy) return;
+      this.busy = true;
+      try {
+        await fn();
+        sfx.buy();
+        this.toast(t('adminDone'));
+      } catch (err) {
+        sfx.deny();
+        const c = err instanceof BackendError ? err.code : 'other';
+        this.toast(c === 'no_account' ? t('noAccount') : c === 'not_claimable' ? t('notClaimable') : t('error'));
+      } finally {
+        this.busy = false;
+        scores = search ? await backend.adminScores(search).catch(() => []) : [];
+        await load();
+      }
+    };
+    const find = async (e: Event) => {
+      e.preventDefault();
+      scores = await backend.adminScores(search).catch(() => []);
+      this.render();
+    };
+    this.show(() => [
+      this.langButtons(),
+      h(
+        'div',
+        { class: 'panel site-admin' },
+        h('h1', {}, t('siteAdminTitle')),
+        h('h2', { class: 'world-title' }, t('pendingClaims')),
+        claims === null
+          ? h('p', { class: 'muted' }, t('loading'))
+          : claims.length === 0
+            ? h('p', { class: 'muted' }, t('noClaims'))
+            : h(
+                'ul',
+                { class: 'claim-list admin' },
+                ...claims.map((c) =>
+                  h(
+                    'li',
+                    {},
+                    h(
+                      'div',
+                      { class: 'claim-info' },
+                      h('strong', {}, `${c.nickname} · 💰 ${money(c.money ?? 0)}`),
+                      h('span', {}, `✉️ ${c.email}`),
+                      c.note && h('em', {}, `«${c.note}»`),
+                    ),
+                    h('button', { class: 'btn small primary', onclick: () => run(() => backend.adminDecide(c.id, true)) }, t('approve')),
+                    h('button', { class: 'btn small', onclick: () => run(() => backend.adminDecide(c.id, false)) }, t('reject')),
+                  ),
+                ),
+              ),
+        h('h2', { class: 'world-title' }, t('assignTitle')),
+        h('p', { class: 'hint' }, t('assignDesc')),
+        h(
+          'form',
+          { class: 'admin-search', onsubmit: find },
+          h('input', {
+            class: 'input',
+            placeholder: t('searchName'),
+            value: search,
+            oninput: (e: Event) => (search = (e.target as HTMLInputElement).value),
+            onkeydown: stop,
+          }),
+          h('button', { class: 'btn small', type: 'submit' }, '🔎'),
+        ),
+        h(
+          'ul',
+          { class: 'claim-list admin' },
+          ...scores.map((sc) =>
+            h(
+              'li',
+              {},
+              h('div', { class: 'claim-info' }, h('strong', {}, `${sc.nickname} · 💰 ${money(sc.money)}`)),
+              h('input', {
+                class: 'input small',
+                type: 'email',
+                placeholder: t('emailPlaceholder'),
+                value: emails[sc.id] ?? '',
+                oninput: (e: Event) => (emails[sc.id] = (e.target as HTMLInputElement).value),
+                onkeydown: stop,
+              }),
+              h('button', { class: 'btn small primary', onclick: () => run(() => backend.adminAssign(sc.id, emails[sc.id] ?? '')) }, t('assign')),
+            ),
+          ),
+        ),
+        h('button', { class: 'btn', onclick: () => this.showMenu() }, `← ${t('back')}`),
+      ),
+    ]);
+    void load();
+  }
+
+  /** The bank's keypad (a modal over the running game). */
+  private showKeypad() {
+    let code = '';
+    const close = () => this.adminEl.classList.add('hidden');
+    const submit = (e: Event) => {
+      e.preventDefault();
+      bus.emit('keypad-code', code.trim());
+      close();
+    };
+    const input = h('input', {
+      class: 'input code',
+      inputmode: 'numeric',
+      maxlength: 8,
+      autocomplete: 'off',
+      oninput: (e: Event) => (code = (e.target as HTMLInputElement).value),
+      onkeydown: (e: Event) => e.stopPropagation(),
+    }) as HTMLInputElement;
+    this.adminEl.replaceChildren(
+      h(
+        'form',
+        { class: 'panel center', onsubmit: submit },
+        h('h1', {}, t('keypadTitle')),
+        h('p', { class: 'hint' }, t('keypadHint')),
+        input,
+        h('button', { class: 'btn primary', type: 'submit' }, t('keypadOpen')),
+        h('button', { class: 'btn', type: 'button', onclick: close }, t('close')),
+      ),
+    );
+    this.adminEl.classList.remove('hidden');
+    setTimeout(() => input.focus(), 50);
   }
 
   private showLottery(won?: { skin: XmasSkin; had: boolean }) {

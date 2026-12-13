@@ -85,12 +85,42 @@ fortune leaderboard.
 - **Christmas lottery**: 1 token per draw (no refund for duplicates). Snowman 50 %, Present 35 %,
   Santa 14.5 %, **Elf 0.5 %** (1 in 200). The Elf skin gives the 💭 power (`V`): everyone in your room forgets
   you for 10 s, 10 s cooldown, and only while you wear the Elf skin.
-- **Advent calendar** (1–24 December, Norwegian time): one door a day. 30 % one token, otherwise money:
-  always at least 100m, 50 % at least 500m, 10 % at least 1b, 2 % at least 10b, 1 % 100b.
+- **Christmas calendar** (1–24 December, Norwegian time): every door has a challenge and a prize (money,
+  tokens, four calendar skins, and on the 18th the code to the bank's secret room). Today's door is free,
+  an older door costs 1b. A challenge counts only if it is done after the door was opened; the server checks
+  it against the runs it has recorded. The content is in `ADVENT` in `src/config.ts` and in
+  `advent_spec` / `advent_reward` in `005_accounts_bank_calendar.sql`.
 - **Daily streak**: claim once a day; day n pays n × 10m (max 1b); missing a day starts over at 1.
 
-Leaderboard: total fortune (without money from the admin panel), best run (easy, hard, World 2, World 3)
-and longest streak. Everyone is on the leaderboard, admins included.
+### World 4 – the bank (unlock once for 10t)
+
+Office, vault, check-in and VIP room, guarded by 20 bank guards. Money bags 2t, gold watches 3t, gold bars 5t,
+diamonds 10t and a safe (50t) in the vault. Behind a keypad in the hallway is a secret room with a royal
+crown (100t): the code is a Christmas calendar prize, and the server only accepts the crown from players who
+won it.
+
+## Accounts
+
+Players start with an anonymous account tied to their browser. To keep their progress they can sign in with
+email (a sign-in link plus a 6-digit code):
+
+- Signing in on the browser they already play on brings that score along automatically (the browser proves
+  it owns the score with a one-time transfer token).
+- A lost score (other device, cleared browser) can be requested by nickname. The admin approves or rejects
+  requests in the 🛡️ Admin screen, and can also give a score to an email account directly. Only scores that
+  are not yet tied to an email can be claimed; claiming merges it into the account (money and tokens added,
+  everything unlocked kept, best results win) and removes it, so a score can only be claimed once.
+- Admins are listed in the `site_admins` table:
+  `insert into public.site_admins (email) values ('<email>');`
+
+**Email needs a custom SMTP provider.** Supabase's built-in email only sends to members of the Supabase
+organisation, a few emails an hour, and its templates can't be changed. Set up SMTP under
+**Authentication → Emails → SMTP Settings** (for example [Resend](https://resend.com), free for 3000 emails
+a month), then add `{{ .Token }}` to the *Magic link* and *Confirm signup* templates so the email also shows
+the code. Also check **Authentication → URL Configuration**: the site URL is the GitHub Pages address.
+
+Leaderboard: total fortune (without money from the admin panel), best run (easy, hard, World 2, World 3,
+the bank) and longest streak. Everyone is on the leaderboard, admins included.
 
 **Keeping progress safe.** Progress lives in Supabase, tied to the browser's anonymous account. The free
 Supabase plan pauses a project after a week without activity, so the `Keep Supabase awake` workflow reads
@@ -115,7 +145,8 @@ To connect to Supabase locally, copy `.env.example` to `.env.local` and fill in 
 3. **SQL Editor → New query**: paste the contents of
    [`supabase/migrations/001_init.sql`](supabase/migrations/001_init.sql) and run it, then do the
    same with [`002_world2.sql`](supabase/migrations/002_world2.sql) and
-   [`003_world3.sql`](supabase/migrations/003_world3.sql) and [`004_christmas.sql`](supabase/migrations/004_christmas.sql)
+   [`003_world3.sql`](supabase/migrations/003_world3.sql) [`004_christmas.sql`](supabase/migrations/004_christmas.sql) and
+   [`005_accounts_bank_calendar.sql`](supabase/migrations/005_accounts_bank_calendar.sql)
    (or run `npx supabase db push`).
    Then set the admin password (replace `<password>`):
    ```sql
@@ -148,5 +179,5 @@ and computes the loot value itself).
 
 Prices, spawn counts, entry fees and timings are in [`src/config.ts`](src/config.ts) **and**
 in the SQL functions `item_price`, `item_spawn_count`, `shop_price`, `start_run` and `finish_run`
-(latest versions in `004_christmas.sql`; `shop_price` and `buy_ability` in `003_world3.sql`).
+(latest versions in `005_accounts_bank_calendar.sql`).
 Keep them in sync, then re-run the changed functions in the SQL editor.

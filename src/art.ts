@@ -236,6 +236,17 @@ const TILE_DRAW: Record<T, TileDraw> = {
     }
     p.rect(0, 0, 16, 2, '#f4f7fb'); // snow on top
   },
+  [T.Marble]: (p, rng) => {
+    for (let by = 0; by < 2; by++)
+      for (let bx = 0; bx < 2; bx++) p.rect(bx * 8, by * 8, 8, 8, (bx + by) % 2 ? '#e4e0d8' : '#f2efe8');
+    for (let i = 0; i < 4; i++) {
+      const x = Math.floor(rng() * 14);
+      const y = Math.floor(rng() * 15);
+      p.rect(x, y, 2, 1, '#c8c2b6');
+    }
+    p.rect(0, 0, 16, 1, '#d0cabe');
+    p.rect(0, 0, 1, 16, '#d0cabe');
+  },
   [T.Ice]: (p, rng) => {
     noiseFill(['#b8dcf0', '#c4e4f6', '#acd4ec'], p, rng);
     for (let i = 0; i < 2; i++) {
@@ -509,6 +520,90 @@ const ELF = [
   '...kkkk..kkkk...',
 ];
 const ELF_PAL = { k: OUTLINE, g: '#2e8a3a', W: '#f4f4f4', s: '#f4d0b0', e: OUTLINE, m: '#c07060', y: '#e8c038', b: '#5a3a1e', r: '#d02030' };
+
+/** Bank guard: navy uniform and cap with a gold badge. */
+const BANKGUARD = [
+  '................',
+  '.....kkkkkk.....',
+  '....kccccccK....',
+  '...kccccyccck...',
+  '...kKKKKKKKKk...',
+  '...khsssssshk...',
+  '...ksessssesk...',
+  '....kssmmssk....',
+  '...kuuuwwuuuk...',
+  '..kuuuuwwuyuuk..',
+  '..ksuuuwwuuusk..',
+  '...kbbbbbbbbk...',
+  '...knnnkknnnk...',
+  '...knnk..knnk...',
+  '...kffk..kffk...',
+  '...kkkk..kkkk...',
+];
+const BANKGUARD_PAL = {
+  k: OUTLINE, c: '#1e2a4a', K: '#10182e', y: '#e8c038', h: '#4a3020', s: '#f0c8a0', e: OUTLINE, m: '#c07060',
+  u: '#24345e', w: '#e8e8f0', b: '#1a1a1e', n: '#1e2a4a', f: '#101014',
+};
+
+const REINDEER = [
+  '..k.k....k.k....',
+  '..kbk....kbk....',
+  '...kbk..kbk.....',
+  '....kbkkbk......',
+  '....kddddk......',
+  '...kddddddk.....',
+  '...kdeddedk.....',
+  '...kddddddk.....',
+  '....kddrrk......',
+  '...kddddddk.....',
+  '..kdddwwdddk....',
+  '..kdddwwdddk....',
+  '...kddddddk.....',
+  '...kdk..kdk.....',
+  '...kkk..kkk.....',
+  '................',
+];
+const REINDEER_PAL = { k: OUTLINE, b: '#6a4426', d: '#9a6a3a', e: OUTLINE, r: '#e02020', w: '#e8d8c0' };
+
+const GINGERBREAD = [
+  '................',
+  '.....kkkkkk.....',
+  '....kggggggk....',
+  '...kgeggggegk...',
+  '...kggggggggk...',
+  '...kggwwwwggk...',
+  '....kggggggk....',
+  '..kkkggrrgggkk..',
+  '.kggggggggggggk.',
+  '.kgwgggwwgggwgk.',
+  '..kkkggrrgggkk..',
+  '....kggggggk....',
+  '....kggkkggk....',
+  '...kggk..kggk...',
+  '...kkkk..kkkk...',
+  '................',
+];
+const GINGERBREAD_PAL = { k: OUTLINE, g: '#b06a30', w: '#f4f4f4', e: OUTLINE, r: '#d02030' };
+
+const NUTCRACKER = [
+  '.....kkkkkk.....',
+  '.....kbbbbk.....',
+  '.....kbybbk.....',
+  '....kkkkkkkk....',
+  '....kssssssk....',
+  '....ksessesk....',
+  '....kwwwwwwk....',
+  '....kwkkkkwk....',
+  '...krrrrrrrrk...',
+  '..ksrryyyyrrsk..',
+  '..ksrrrrrrrrsk..',
+  '...kbbbybbbbk...',
+  '...kwwwkkwwwk...',
+  '...kwwk..kwwk...',
+  '...kbbk..kbbk...',
+  '...kkkk..kkkk...',
+];
+const NUTCRACKER_PAL = { k: OUTLINE, b: '#1a1a2e', y: '#e8c038', s: '#f0c8a0', e: OUTLINE, w: '#f4f4f4', r: '#c02030' };
 
 const PRO = [
   '......rr........',
@@ -868,6 +963,32 @@ const ITEM_DRAW: Record<ItemType, (p: Pen) => void> = {
     p.rect(7, 5, 2, 6, '#2e8a3a');
     p.rect(5, 7, 6, 2, '#2e8a3a');
     p.pix(8, 8, '#e8c038');
+  },
+  safe: (p) => {
+    p.rect(1, 1, 14, 14, OUTLINE);
+    p.rect(2, 2, 12, 12, '#6a7078');
+    p.rect(2, 2, 12, 2, '#8a9098');
+    p.oval(8, 8.5, 3.5, 3.5, OUTLINE);
+    p.oval(8, 8.5, 2.5, 2.5, '#e8c038');
+    p.rect(8, 6, 1, 3, OUTLINE);
+    p.rect(12, 6, 1, 5, '#d0d4d8');
+    p.rect(3, 14, 2, 2, OUTLINE);
+    p.rect(11, 14, 2, 2, OUTLINE);
+  },
+  crown: (p) => {
+    p.rect(2, 6, 12, 8, OUTLINE);
+    p.rect(1, 3, 2, 4, OUTLINE);
+    p.rect(7, 2, 2, 5, OUTLINE);
+    p.rect(13, 3, 2, 4, OUTLINE);
+    p.rect(3, 7, 10, 6, '#e8c038');
+    p.rect(3, 7, 10, 1, '#fff0a0');
+    p.rect(2, 4, 1, 3, '#e8c038');
+    p.rect(13, 4, 1, 3, '#e8c038');
+    p.rect(7, 3, 2, 4, '#e8c038');
+    p.pix(5, 10, '#d02040');
+    p.pix(8, 10, '#3a6ad0');
+    p.pix(10, 10, '#2e8a3a');
+    p.pix(8, 1, '#ffffff');
   },
   trophy: (p) => {
     p.rect(3, 1, 10, 8, OUTLINE);
@@ -1296,6 +1417,13 @@ export function generateArt(scene: Phaser.Scene, furniture: Furniture[]) {
   makeCanvas(scene, 'skin_santa', ART, ART, (p) => p.sprite(SANTA, SANTA_PAL));
   makeCanvas(scene, 'skin_elf', ART, ART, (p) => p.sprite(ELF, { ...ELF_PAL, g: '#c02030', b: '#2e8a3a', r: '#f4f4f4' }));
   makeCanvas(scene, 'elf_guard', ART, ART, (p) => p.sprite(ELF, ELF_PAL));
+  makeCanvas(scene, 'bankguard', ART, ART, (p) => p.sprite(BANKGUARD, BANKGUARD_PAL));
+  makeCanvas(scene, 'skin_reindeer', ART, ART, (p) => p.sprite(REINDEER, REINDEER_PAL));
+  makeCanvas(scene, 'skin_gingerbread', ART, ART, (p) => p.sprite(GINGERBREAD, GINGERBREAD_PAL));
+  makeCanvas(scene, 'skin_nutcracker', ART, ART, (p) => p.sprite(NUTCRACKER, NUTCRACKER_PAL));
+  makeCanvas(scene, 'skin_goldthief', ART, ART, (p) =>
+    p.sprite(THIEF, { ...THIEF_PAL, h: '#c09020', H: '#f0d050', c: '#a07810', b: '#fff0a0', B: '#e8c038' }),
+  );
   makeCanvas(scene, 'snute_angry', ART, ART, (p) => {
     p.sprite(DOG, { ...DOG_PAL, e: '#ff2020', b: '#c04020' });
     p.rect(12, 5, 3, 1, OUTLINE); // angry brow
